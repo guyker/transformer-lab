@@ -1,7 +1,8 @@
 # transformer-lab
 
-A playground for Hugging Face Transformers. Try **Audio / Music genre** (WAV, FLAC or MP3)
-or **Text / Sentiment** (English), change the settings, and inspect the Python that runs.
+A playground for Hugging Face models. Try **Audio** for music genre, speech commands, and
+transcription; **Text** for sentiment, emotion, and zero-shot topics; or **Image** to compare
+ViT with ResNet-50. Tune the settings and inspect the commented Python that actually runs.
 
 The **examples are the point**: small, commented files you can read top to bottom.
 They are kept separate from the Gradio UI, which only renders their results.
@@ -21,7 +22,7 @@ directly from its source files; there is no separate build or compilation step.
 - **PyTorch / GPU:** `pyproject.toml` pulls `torch` from the PyTorch **CUDA 12.6** index
   (Windows/Linux). The default CUDA 12.8+ wheels dropped Pascal GPUs such as the Quadro P4000;
   cu126 still supports them and runs fine on newer cards. A CUDA GPU is used automatically
-  when available, otherwise the CPU (the model is small, CPU is fine). On macOS, torch comes
+  when available, otherwise the CPU (larger checkpoints may run more slowly). On macOS, torch comes
   from PyPI and runs on CPU.
 - **Audio decoding:** `soundfile` (bundled libsndfile >= 1.1) reads WAV, FLAC and MP3 without
   extra tools. If a file can't be decoded that way, [ffmpeg](https://ffmpeg.org/) on `PATH` is
@@ -40,8 +41,10 @@ uv run python -m examples.genre_step_by_step "path\to\song.flac" --top-k 3   # p
 # Optionally overlap adjacent chunks (default: 0 seconds)
 uv run python -m examples.genre_pipeline "path\to\song.mp3" --overlap-seconds 5
 
-# Text sentiment from the command line
+# More examples from the command line
 uv run python -m examples.text_sentiment "I enjoyed this film." --max-length 64
+uv run python -m examples.speech_transcription "path\to\speech.wav" --max-new-tokens 192
+uv run python -m examples.image_vit "path\to\photo.jpg" --top-k 3
 
 # Web workbench
 uv run python -m app.gradio_app      # then open http://127.0.0.1:7860
@@ -55,7 +58,7 @@ Choose a **Group** and example in the left catalog. Adjust the settings and sele
 **View code** shows the read-only example module and the settings used in the last successful run
 of that example in the current view.
 
-Long audio is split into ~30 s segments (the model's training clip length); each segment is
+In the music genre examples, long audio is split into ~30 s segments; each segment is
 classified and the probabilities are averaged, weighted by segment length, for the overall result.
 Both examples process equal-length segments in bounded batches and the UI reports progress as
 each batch completes. Set `--overlap-seconds` in the CLI or **Chunk overlap** in the UI to a value
@@ -76,6 +79,7 @@ examples/     the learning material (never imports the UI) - see examples/README
   genre_pipeline.py      A: transformers.pipeline("audio-classification")
   genre_step_by_step.py  B: AutoFeatureExtractor + AutoModelForAudioClassification, step by step
   text_sentiment.py      English sentiment with transformers.pipeline("text-classification")
+  ...                    more audio, text, and image examples listed in examples/README.md
 notebooks/    interactive mirrors of the audio examples
 core/         small shared plumbing
   audio.py     load_audio() -> mono float32 @ 16 kHz; chunk_audio() -> ~30 s chunks
@@ -84,7 +88,7 @@ core/         small shared plumbing
   cli.py       shared audio CLI
 app/          Gradio UI only
   registry.py   example catalog and parameter definitions
-  gradio_app.py workbench for audio and text classification
+  gradio_app.py workbench for classification and speech transcription
 tests/        pytest; synthetic audio, model smoke tests marked `slow`
 ```
 
@@ -99,6 +103,6 @@ uv run ruff check . ; uv run ruff format --check .
 ## Adding a new example
 
 Add a standalone Python module under `examples/` and register its callable and settings in
-`app/registry.py`. Audio and text classifiers reuse the existing workbench. A new input or output
-type, such as an image or a transcript, needs a corresponding UI component or result renderer.
+`app/registry.py`. The workbench already supports audio, text, and image inputs, plus
+classification scores and transcripts. Include clear teaching comments in the source.
 See [the analyzer contract](docs/DESIGN.md#the-analyzer-contract).

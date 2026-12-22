@@ -7,12 +7,22 @@ import gradio as gr
 import numpy as np
 import pytest
 import torch
+from PIL import Image
 
 from app import gradio_app
 from app.registry import catalog_choices, get_analyzer
 from core.cli import run_cli
 from core.result import AnalysisResult, Prediction, SegmentResult
-from examples import genre_pipeline, genre_step_by_step, text_sentiment
+from examples import (
+    genre_pipeline,
+    genre_step_by_step,
+    image_resnet,
+    image_vit,
+    speech_commands,
+    speech_transcription,
+    text_sentiment,
+    text_topic,
+)
 
 
 class FakeInputs(dict):
@@ -161,7 +171,7 @@ def test_text_workbench_uses_text_settings_and_actual_source(monkeypatch):
 
     classify.device = "cpu"
     monkeypatch.setattr(text_sentiment, "get_classifier", lambda: classify)
-    assert [choice[1] for choice in catalog_choices("Text")] == [analyzer.id]
+    assert analyzer.id in dict(catalog_choices("Text")).values()
     filename, source = analyzer.source()
     assert filename == "examples/text_sentiment.py"
     assert 'pipeline("text-classification"' in source
@@ -175,3 +185,87 @@ def test_text_workbench_uses_text_settings_and_actual_source(monkeypatch):
 
     with pytest.raises(gr.Error, match="whole number"):
         gradio_app.run(analyzer, "Great!", [1, 64.5], gr.Progress())
+
+
+def test_audio_transcription_workbench_returns_text_instead_of_labels(monkeypatch):
+    analyzer = get_analyzer("speech-transcription")
+
+    def transcribe(audio, *, generate_kwargs):
+        assert audio["sampling_rate"] == 16_000
+        assert len(audio["raw"]) == 16_000
+        assert generate_kwargs == {"max_new_tokens": 64}
+        return {"text": "  A short transcript.  "}
+
+    transcribe.device = "cpu"
+    monkeypatch.setattr(speech_transcription, "load_audio", lambda *_: np.zeros(16_000))
+    monkeypatch.setattr(speech_transcription, "get_transcriber", lambda: transcribe)
+    text, rows, info, arguments = gradio_app.run(analyzer, "speech.wav", [64], gr.Progress())
+
+    assert text == "A short transcript."
+    assert rows == []
+    assert "Transcription complete" in info
+    assert arguments == {"max_new_tokens": 64}
+
+
+@pytest.mark.parametrize(("module", "length"), [(speech_transcription, 30), (speech_commands, 3)])
+def test_short_speech_examples_reject_long_audio(monkeypatch, module, length):
+    monkeypatch.setattr(module, "load_audio", lambda *_: np.zeros(length * 16_000 + 1))
+    with pytest.raises(ValueError, match=f"at most {length} seconds"):
+        module.analyze("too-long.wav")
+
+
+def test_image_workbench_converts_upload_to_rgb_and_hides_audio_segments(monkeypatch, tmp_path):
+    analyzer = get_analyzer("image-vit")
+    path = tmp_path / "gray.png"
+    Image.new("L", (8, 8), 128).save(path)
+
+    def classify(image, *, top_k):
+        assert image.mode == "RGB" and image.getpixel((0, 0)) == (128, 128, 128)
+        assert top_k == 1
+        return [{"label": "cat", "score": 0.9}]
+
+    classify.device = "cpu"
+    monkeypatch.setattr(image_vit, "get_classifier", lambda: classify)
+    scores, rows, _, _ = gradio_app.run(analyzer, str(path), [1], gr.Progress())
+    with gr.Blocks() as ui:
+        gradio_app.build_experiment(analyzer)
+
+    components = {component["type"]: component["props"] for component in ui.config["components"]}
+    assert components["image"]["type"] == "filepath"
+    assert components["dataframe"]["visible"] is False
+    assert scores == {"cat": 0.9}
+    assert rows == []
+
+
+def test_resnet_scores_are_normalized_before_display_selection(monkeypatch, tmp_path):
+    path = tmp_path / "rgb.png"
+    Image.new("RGB", (8, 8)).save(path)
+
+    def process(*, images, return_tensors):
+        assert images.mode == "RGB" and return_tensors == "pt"
+        return FakeInputs(pixel_values=torch.zeros(1, 3, 8, 8))
+
+    def model(*, pixel_values):
+        assert pixel_values.shape == (1, 3, 8, 8)
+        return SimpleNamespace(logits=torch.tensor([[0.0, 2.0, 1.0]]))
+
+    model.config = SimpleNamespace(id2label={0: "a", 1: "b", 2: "c"})
+    monkeypatch.setattr(image_resnet, "load_model", lambda: (process, model, "cpu"))
+    result = image_resnet.analyze(str(path), top_k=1)
+    assert len(result.overall) == 1
+    assert result.top.label == "b"
+    assert result.top.score == pytest.approx(0.66524, abs=1e-5)
+
+
+def test_zero_shot_topics_compete_before_display_selection(monkeypatch):
+    def classify(text, *, candidate_labels, hypothesis_template, multi_label):
+        assert text == "The team won."
+        assert "sports" in candidate_labels and len(candidate_labels) > 1
+        assert hypothesis_template.format("sports").endswith("sports.")
+        assert multi_label is False
+        return {"labels": ["sports", "business"], "scores": [0.8, 0.2]}
+
+    classify.device = "cpu"
+    monkeypatch.setattr(text_topic, "get_classifier", lambda: classify)
+    result = text_topic.analyze("The team won.", top_k=1)
+    assert result.overall == [Prediction("sports", 0.8)]

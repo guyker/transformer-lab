@@ -10,8 +10,8 @@ A playground: choose a Hugging Face Transformers example, tune its arguments, ru
 inspect the source. The **examples are the product**: each one is a small file you can read top
 to bottom. Everything else (shared helpers, CLI, UI, notebooks) exists to run and display them.
 
-The current examples classify music genre (10 GTZAN classes) and English sentiment (two SST-2
-labels). The catalog groups by input modality, not by model architecture.
+The catalog groups by input modality, not model architecture: Audio (genre, speech commands,
+transcription), Text (sentiment, emotion, zero-shot topics), and Image (ViT and ResNet-50).
 
 ## Layers
 
@@ -72,10 +72,10 @@ the top labels per chunk would make the average wrong.
 
 The catalog in `app/registry.py` associates a stable ID, modality, name, callable, and typed
 numeric settings with each example. The workbench passes the input as the first positional
-argument, validated settings by keyword, and an optional progress callback. Setting names
-match the callable's keyword arguments. Models and factories stay in `examples/`.
+argument and validated settings by keyword. Segmented analyzers also receive a progress callback.
+Setting names match the callable's keyword arguments. Models and factories stay in `examples/`.
 
-The audio examples expose:
+The music genre examples expose:
 
 ```python
 def analyze(
@@ -96,9 +96,10 @@ def analyze(
 
 `AnalysisResult` (`core/result.py`) holds the characteristic name, model id, device, audio length,
 elapsed time, overall top-k predictions, and per-segment start/end with top-k predictions. The CLI
-and UI render any `AnalysisResult` without knowing which model produced it. The sentiment
-example instead takes text and a `max_length` in tokens, and returns a `ClassificationResult`
-with overall scores and metadata but no timeline.
+and UI render any `AnalysisResult` without knowing which model produced it. Speech commands,
+text, and image classifiers return a `ClassificationResult` with overall scores and metadata but
+no timeline. Whisper returns `TranscriptResult` with plain text and metadata; even an empty
+transcript is a valid result, distinct from an error.
 
 ## The two genre examples
 
@@ -116,11 +117,11 @@ both print intermediate shapes.
 The workbench renders the selected input and numeric settings, plus **Reset defaults**, without
 loading the model. Inference happens only on **Run**.
 
-- inputs: uploaded/recorded audio or English text, plus the selected example's settings;
-- outputs: overall label scores and metadata, plus a segment table for audio;
-- **View code**: read-only Python source resolved from the registered callable's module, and
+- inputs: uploaded/recorded audio, English text, or an uploaded image, plus numeric settings;
+- outputs: overall label scores, a segment table for genre, or a read-only transcript for Whisper;
+- **View code**: read-only, commented Python source resolved from the registered module, and
   settings from the last successful run in the current view; it never reads a user-supplied path;
-- progress: shown on the **Overall** output only (`show_progress_on`), updated per batch;
+- progress: shown on one output only (`show_progress_on`), updated per batch for genre;
 - expected errors (`OSError`, `ValueError`) are shown with `gr.Error`.
 
 ## Device and environment
@@ -139,15 +140,14 @@ Tests generate synthetic audio; no copyrighted audio is stored in the repository
 
 ## Adding an experiment
 
-1. Add a standalone `examples/<name>.py` implementing the relevant analyzer contract.
+1. Add a standalone `examples/<name>.py` with a runnable command and teaching comments
+   explaining model-specific preprocessing, inference, and output.
 2. If it uses a new model, add its id as a constant in `examples/__init__.py`.
-3. Register it with its modality and settings. Existing audio or text classification examples
-   reuse the same components. A new modality (e.g. images) or result type (e.g. transcripts)
-   needs an input component or renderer; do not force transcripts into classification scores.
+3. Register it with its modality, settings, and output kind. Reuse an existing input component
+   or renderer when the contract matches; do not force new result types into classification scores.
 4. Add a row in `examples/README.md`, focused tests, and a notebook when it helps teach the model.
 5. Update this document if the contract or data flow changes.
 
 ## Planned, not built
 
-Potential experiments: speech recognition, more text classification, image classification,
-BPM/key, instrument tagging, and CLAP zero-shot labels.
+Potential experiments: BPM/key, instrument tagging, and CLAP zero-shot labels.

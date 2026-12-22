@@ -1,7 +1,4 @@
-"""The common result format every example returns, plus the segment -> overall aggregation.
-
-The UI renders any ``AnalysisResult`` generically, so a new example only has to fill one in.
-"""
+"""Shared result formats and duration-weighted aggregation for segmented classification."""
 
 from __future__ import annotations
 
@@ -37,6 +34,14 @@ class ClassificationResult:
     @property
     def top(self) -> Prediction:
         return self.overall[0]
+
+
+@dataclass(frozen=True)
+class TranscriptResult:
+    model_id: str
+    device: str
+    elapsed_seconds: float
+    text: str
 
 
 @dataclass(frozen=True)

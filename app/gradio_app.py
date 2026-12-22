@@ -5,7 +5,7 @@ from __future__ import annotations
 import gradio as gr
 
 from app.registry import ANALYZERS, Analyzer, catalog_choices, get_analyzer
-from core.result import AnalysisResult, ClassificationResult
+from core.result import AnalysisResult, ClassificationResult, TranscriptResult
 
 SEGMENT_HEADERS = ["start (s)", "end (s)", "top label", "score", "runners-up"]
 DEFAULT_PROGRESS = gr.Progress()
@@ -20,9 +20,13 @@ WORKBENCH_CSS = """
 
 
 def render(
-    result: AnalysisResult | ClassificationResult,
-) -> tuple[dict[str, float], list[list], str]:
-    """Turn any AnalysisResult into (label scores, segment table rows, info markdown)."""
+    result: AnalysisResult | ClassificationResult | TranscriptResult,
+) -> tuple[dict[str, float] | str, list[list], str]:
+    metadata = f"model `{result.model_id}` on `{result.device}`"
+    if isinstance(result, TranscriptResult):
+        status = "Transcription complete." if result.text else "No speech transcribed."
+        return result.text, [], f"{status}  \n{metadata} | ran in {result.elapsed_seconds:.2f}s"
+
     scores = {p.label: p.score for p in result.overall}
     rows = [
         [
@@ -41,7 +45,7 @@ def render(
     )
     info = (
         f"**{result.characteristic}**: `{result.top.label}` ({result.top.score:.1%})  \n"
-        f"model `{result.model_id}` on `{result.device}` | "
+        f"{metadata} | "
         f"{duration}ran in {result.elapsed_seconds:.2f}s"
     )
     return scores, rows, info
@@ -52,14 +56,18 @@ def run(
     source: str | None,
     values: list[float | None],
     progress: gr.Progress,
-) -> tuple[dict[str, float], list[list], str, dict[str, int | float]]:
+) -> tuple[dict[str, float] | str, list[list], str, dict[str, int | float]]:
     if not source or not source.strip():
-        message = "Upload or record audio first." if analyzer.group == "Audio" else "Enter text."
-        raise gr.Error(message)
+        raise gr.Error(
+            {
+                "Audio": "Upload or record audio first.",
+                "Text": "Enter text.",
+                "Image": "Upload an image first.",
+            }[analyzer.group]
+        )
 
     def report_progress(completed: int, total: int) -> None:
-        if analyzer.group == "Audio":
-            progress((completed, total), desc=f"Classified {completed} of {total} segments")
+        progress((completed, total), desc=f"Classified {completed} of {total} segments")
 
     try:
         arguments = {
@@ -67,7 +75,10 @@ def run(
             for setting, value in zip(analyzer.settings, values, strict=True)
         }
         progress(0, desc="Loading model and preparing input")
-        result = analyzer.analyze(source, **arguments, progress=report_progress)
+        if analyzer.output == "segments":
+            result = analyzer.analyze(source, **arguments, progress=report_progress)
+        else:
+            result = analyzer.analyze(source, **arguments)
     except (OSError, ValueError) as error:
         raise gr.Error(str(error)) from error
     return (*render(result), arguments)
@@ -80,6 +91,8 @@ def build_experiment(analyzer: Analyzer) -> None:
             gr.Markdown(f"## {analyzer.name}\n{analyzer.description}")
             if analyzer.group == "Audio":
                 source = gr.Audio(sources=["upload", "microphone"], type="filepath", label="Audio")
+            elif analyzer.group == "Image":
+                source = gr.Image(sources=["upload"], type="filepath", format="png", label="Image")
             else:
                 source = gr.Textbox(
                     label="English text", lines=5, placeholder="Write or paste text"
@@ -99,10 +112,16 @@ def build_experiment(analyzer: Analyzer) -> None:
                 reset = gr.Button("Reset defaults", variant="secondary")
         with gr.Column(scale=4, min_width=300), gr.Tabs(selected="results"):
             with gr.Tab("Results", id="results"):
-                overall = gr.Label(label="Overall")
-                info = gr.Markdown("Run this example to see predictions.")
+                if analyzer.output == "transcript":
+                    overall = gr.Textbox(label="Transcript", interactive=False, lines=5)
+                    info = gr.Markdown("Run this example to transcribe speech.")
+                else:
+                    overall = gr.Label(label="Overall")
+                    info = gr.Markdown("Run this example to see predictions.")
                 segments = gr.Dataframe(
-                    headers=SEGMENT_HEADERS, label="Per segment", visible=analyzer.group == "Audio"
+                    headers=SEGMENT_HEADERS,
+                    label="Per segment",
+                    visible=analyzer.output == "segments",
                 )
             with gr.Tab("View code", id="code"):
                 gr.Markdown(f"The Python module used by this run: `{filename}`")

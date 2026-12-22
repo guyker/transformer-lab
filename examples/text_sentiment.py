@@ -2,6 +2,8 @@
 
 The pipeline tokenizes the input, classifies it as positive or negative, and
 returns the label probabilities. It is not a general-purpose judge of tone.
+
+Run: uv run python -m examples.text_sentiment "I enjoyed this film." --max-length 64
 """
 
 from __future__ import annotations
@@ -25,6 +27,7 @@ DEFAULT_TOP_K = 2
 
 @lru_cache(maxsize=1)
 def get_classifier():
+    # Reuse the tokenizer and model between runs; the first run may download them.
     return pipeline("text-classification", model=SENTIMENT_MODEL_ID, device=pick_device())
 
 
@@ -42,11 +45,12 @@ def analyze(
 
     started = time.perf_counter()
     classifier = get_classifier()
-    # Keep the tokenizer and model below the checkpoint's context limit.
+    # The tokenizer trims long text before DistilBERT scores both SST-2 labels.
     scores = classifier(text, truncation=True, max_length=max_length, top_k=None)
     if progress is not None:
         progress(1, 1)
 
+    # Rank the two scores, then display only the number of labels the user asked for.
     return ClassificationResult(
         characteristic="sentiment",
         model_id=SENTIMENT_MODEL_ID,

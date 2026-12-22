@@ -1,7 +1,7 @@
 [project]
 name = "transformers-ai"
 version = "0.1.0"
-description = "Readable, runnable examples of Hugging Face Transformers on audio (music genre), plus a Gradio UI."
+description = "Readable Hugging Face Transformers examples for audio, text, and images, with a Gradio UI."
 readme = "README.md"
 requires-python = ">=3.10,<3.14"
 dependencies = [
@@ -11,6 +11,7 @@ dependencies = [
     "soundfile>=0.12.1", # bundles libsndfile >= 1.1 -> reads WAV, FLAC and MP3
     "soxr>=0.3",         # high-quality resampling to 16 kHz
     "gradio>=6.0",
+    "pillow>=9.1",       # image decoding and RGB conversion
 ]
 
 [dependency-groups]

@@ -4,8 +4,7 @@ Router for AI agents and new developers. Read this first; detail lives in the li
 
 ## What this repository is
 
-transformer-lab is a playground for Hugging Face Transformers, with audio genre and English
-text sentiment examples. The
+transformer-lab is a playground for Hugging Face models across audio, text, and image tasks. The
 **readable examples** in `examples/` are the product; `core/`, `app/` and `notebooks/` exist to
 run and display them. Keep every example small, commented and runnable on its own.
 
@@ -24,6 +23,9 @@ run and display them. Keep every example small, commented and runnable on its ow
 - Dependencies point one way: `app -> examples -> core`. Examples never import `app` or `gradio`.
 - Examples keep their inference runnable independently of the UI. See `docs/DESIGN.md` for
   the catalog contract and supported result types.
+- Every module displayed in **View code** must include clear teaching comments explaining the
+  model-specific steps and why they matter. Include a runnable usage example and explain input
+  limits or settings where they affect the output; do not comment obvious Python syntax.
 - Model IDs live in `examples/__init__.py`.
 - Classify every label per chunk, then aggregate; never average only the top-k labels.
 - Batch only equal-length chunks; never pad (K-001).

@@ -187,6 +187,23 @@ def test_text_workbench_uses_text_settings_and_actual_source(monkeypatch):
         gradio_app.run(analyzer, "Great!", [1, 64.5], gr.Progress())
 
 
+def test_repeated_text_runs_identify_the_input_that_produced_each_result(monkeypatch):
+    analyzer = get_analyzer("text-topic")
+
+    def classify(text, **_):
+        label = "sports" if "team" in text else "politics"
+        return {"labels": [label, "business"], "scores": [0.9, 0.1]}
+
+    classify.device = "cpu"
+    monkeypatch.setattr(text_topic, "get_classifier", lambda: classify)
+    first = gradio_app.run(analyzer, "The team won.", [1], gr.Progress())
+    second = gradio_app.run(analyzer, "Parliament   voted.", [1], gr.Progress())
+
+    assert first[0] == {"sports": 0.9} and "“The team won.”" in first[2]
+    assert second[0] == {"politics": 0.9} and "“Parliament voted.”" in second[2]
+    assert "finished at" in second[2]
+
+
 def test_audio_transcription_workbench_returns_text_instead_of_labels(monkeypatch):
     analyzer = get_analyzer("speech-transcription")
 

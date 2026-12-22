@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import datetime
+
 import gradio as gr
 
 from app.registry import ANALYZERS, Analyzer, catalog_choices, get_analyzer
@@ -81,7 +83,14 @@ def run(
             result = analyzer.analyze(source, **arguments)
     except (OSError, ValueError) as error:
         raise gr.Error(str(error)) from error
-    return (*render(result), arguments)
+    scores, rows, info = render(result)
+    # Warm runs can finish before a progress bar appears; identify the run that produced output.
+    if analyzer.group == "Text":
+        preview = " ".join(source.split())
+        preview = preview if len(preview) <= 80 else f"{preview[:77]}..."
+        info += f"  \ninput: “{preview}”"
+    info += f"  \nfinished at {datetime.now():%H:%M:%S}"
+    return scores, rows, info, arguments
 
 
 def build_experiment(analyzer: Analyzer) -> None:

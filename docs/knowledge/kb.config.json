@@ -1,0 +1,5 @@
+{
+  "idPrefix": "K-",
+  "idWidth": 3,
+  "areas": ["Audio", "Inference", "UI", "Repository", "Environment", "External"]
+}

@@ -62,6 +62,8 @@ containing it, so it is counted more than once in the overall average.
 
 ## Layout
 
+Design and contracts are in [`docs/DESIGN.md`](docs/DESIGN.md); AI agents start at [`AGENTS.md`](AGENTS.md).
+
 ```
 examples/     the learning material (never imports the UI) - see examples/README.md
   __init__.py            GENRE_MODEL_ID and CHUNK_SECONDS constants

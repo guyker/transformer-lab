@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
+from math import isfinite
 from pathlib import Path
 
 import numpy as np
@@ -17,6 +19,7 @@ import soundfile as sf
 import soxr
 
 SUPPORTED_EXTENSIONS = (".wav", ".flac", ".mp3")
+MIN_OVERLAP_HOP_SECONDS = 1
 
 
 def load_audio(path: str | Path, sampling_rate: int = 16_000) -> np.ndarray:
@@ -70,22 +73,61 @@ def chunk_audio(
     sampling_rate: int = 16_000,
     chunk_seconds: float = 30.0,
     min_last_seconds: float = 5.0,
+    *,
+    overlap_seconds: float = 0.0,
 ) -> list[Chunk]:
-    """Split audio into consecutive ~``chunk_seconds`` pieces.
+    """Split audio into ~``chunk_seconds`` pieces with optional overlap.
 
-    A trailing piece shorter than ``min_last_seconds`` is merged into the previous chunk
-    instead of being classified on its own (a 1-second tail says little about genre).
+    Overlapping windows must advance by at least one second.
+    A trailing piece with less than ``min_last_seconds`` of new audio is merged
+    into the previous chunk instead of being classified on its own.
     """
-    if chunk_seconds <= 0:
+    if sampling_rate <= 0:
+        raise ValueError("sampling_rate must be positive")
+    if not isfinite(chunk_seconds) or chunk_seconds <= 0:
         raise ValueError("chunk_seconds must be positive")
+    if not isfinite(overlap_seconds) or not 0 <= overlap_seconds < chunk_seconds:
+        raise ValueError("overlap_seconds must be non-negative and less than chunk_seconds")
+    if not isfinite(min_last_seconds) or min_last_seconds < 0:
+        raise ValueError("min_last_seconds must be non-negative")
     size = int(round(chunk_seconds * sampling_rate))
+    overlap = int(round(overlap_seconds * sampling_rate))
     min_last = int(round(min_last_seconds * sampling_rate))
+    if size < 1 or overlap >= size:
+        raise ValueError("chunk and overlap lengths must differ by at least one sample")
+    hop = size - overlap
+    if overlap and hop < MIN_OVERLAP_HOP_SECONDS * sampling_rate:
+        raise ValueError("Overlapping chunks must advance by at least one second; reduce overlap.")
 
-    bounds = [[start, min(start + size, len(audio))] for start in range(0, len(audio), size)]
-    if len(bounds) > 1 and bounds[-1][1] - bounds[-1][0] < min_last:
+    bounds = []
+    start = 0
+    while start < len(audio):
+        end = min(start + size, len(audio))
+        bounds.append([start, end])
+        if end == len(audio):
+            break
+        start += hop
+    if len(bounds) > 1 and bounds[-1][1] - bounds[-2][1] < min_last:
         tail = bounds.pop()
         bounds[-1][1] = tail[1]
 
     return [
         Chunk(audio=audio[s:e], start=s / sampling_rate, end=e / sampling_rate) for s, e in bounds
     ]
+
+
+def chunk_batches(chunks: Sequence[Chunk], batch_size: int) -> Iterator[Sequence[Chunk]]:
+    """Yield bounded batches of equal-length chunks, without padding."""
+    if batch_size < 1:
+        raise ValueError("batch_size must be positive")
+    start = 0
+    while start < len(chunks):
+        end = start + 1
+        while (
+            end < len(chunks)
+            and end - start < batch_size
+            and len(chunks[end].audio) == len(chunks[start].audio)
+        ):
+            end += 1
+        yield chunks[start:end]
+        start = end

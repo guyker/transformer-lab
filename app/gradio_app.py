@@ -5,9 +5,12 @@ from __future__ import annotations
 import gradio as gr
 
 from app.registry import ANALYZERS, get_analyzer
+from core.audio import MIN_OVERLAP_HOP_SECONDS
 from core.result import AnalysisResult
+from examples import CHUNK_SECONDS
 
 SEGMENT_HEADERS = ["start (s)", "end (s)", "top label", "score", "runners-up"]
+DEFAULT_PROGRESS = gr.Progress()
 
 
 def render(result: AnalysisResult) -> tuple[dict[str, float], list[list], str]:
@@ -32,11 +35,29 @@ def render(result: AnalysisResult) -> tuple[dict[str, float], list[list], str]:
     return scores, rows, info
 
 
-def run(audio_path: str | None, analyzer_name: str, top_k: int):
+def run(
+    audio_path: str | None,
+    analyzer_name: str,
+    top_k: int,
+    overlap_seconds: float | None = 0.0,
+    progress: gr.Progress = DEFAULT_PROGRESS,
+):
     if not audio_path:
         raise gr.Error("Upload or record some audio first.")
+    if overlap_seconds is None:
+        raise gr.Error("Enter the chunk overlap in seconds.")
+
+    def report_progress(completed: int, total: int) -> None:
+        progress((completed, total), desc=f"Classified {completed} of {total} segments")
+
+    progress(0, desc="Loading model and audio")
     try:
-        result = get_analyzer(analyzer_name).analyze(audio_path, top_k=int(top_k))
+        result = get_analyzer(analyzer_name).analyze(
+            audio_path,
+            top_k=int(top_k),
+            overlap_seconds=float(overlap_seconds),
+            progress=report_progress,
+        )
     except (OSError, ValueError) as error:
         raise gr.Error(str(error)) from error
     return render(result)
@@ -57,6 +78,12 @@ def build_ui() -> gr.Blocks:
                 )
                 description = gr.Markdown(ANALYZERS[0].description)
                 top_k = gr.Slider(1, 10, value=5, step=1, label="Top-k labels")
+                overlap = gr.Number(
+                    value=0,
+                    minimum=0,
+                    maximum=CHUNK_SECONDS - MIN_OVERLAP_HOP_SECONDS,
+                    label="Chunk overlap (seconds)",
+                )
                 button = gr.Button("Analyze", variant="primary")
             with gr.Column():
                 info = gr.Markdown()
@@ -64,7 +91,12 @@ def build_ui() -> gr.Blocks:
                 segments = gr.Dataframe(headers=SEGMENT_HEADERS, label="Per segment")
 
         analyzer.change(lambda name: get_analyzer(name).description, analyzer, description)
-        button.click(run, [audio, analyzer, top_k], [overall, segments, info])
+        button.click(
+            run,
+            [audio, analyzer, top_k, overlap],
+            [overall, segments, info],
+            show_progress_on=overall,
+        )
     return demo
 
 

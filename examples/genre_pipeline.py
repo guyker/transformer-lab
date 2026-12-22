@@ -26,15 +26,16 @@ Run it:  ``uv run python -m examples.genre_pipeline path/to/song.mp3``
 from __future__ import annotations
 
 import time
-from functools import lru_cache
+from collections.abc import Callable
+from functools import lru_cache, partial
 
 from transformers import pipeline
 
-from core.audio import chunk_audio, load_audio
+from core.audio import chunk_audio, chunk_batches, load_audio
 from core.cli import run_cli
 from core.device import pick_device
 from core.result import AnalysisResult, build_result
-from examples import CHUNK_SECONDS, GENRE_MODEL_ID
+from examples import BATCH_SIZE, CHUNK_SECONDS, GENRE_MODEL_ID
 
 
 @lru_cache(maxsize=1)
@@ -43,24 +44,42 @@ def get_classifier():
     return pipeline("audio-classification", model=GENRE_MODEL_ID, device=pick_device())
 
 
-def analyze(audio_path: str, top_k: int = 5) -> AnalysisResult:
+def analyze(
+    audio_path: str,
+    top_k: int = 5,
+    *,
+    overlap_seconds: float = 0.0,
+    progress: Callable[[int, int], None] | None = None,
+    verbose: bool = False,
+) -> AnalysisResult:
     started = time.perf_counter()
     classifier = get_classifier()
 
     # Step 1: decode the file to the mono sample rate the model expects (16 kHz).
     sampling_rate = classifier.feature_extractor.sampling_rate
     audio = load_audio(audio_path, sampling_rate)
+    if verbose:
+        print(f"step 1  waveform        {audio.shape} @ {sampling_rate} Hz")
 
     # Step 2: cut it into ~30 s chunks.
-    chunks = chunk_audio(audio, sampling_rate, CHUNK_SECONDS)
+    chunks = chunk_audio(audio, sampling_rate, CHUNK_SECONDS, overlap_seconds=overlap_seconds)
+    if verbose:
+        print(f"step 2  chunks          {len(chunks)}; first shape {chunks[0].audio.shape}")
 
     # Step 3: classify every chunk. Asking for all labels (top_k = number of classes) gives
     # us full probability distributions, which we need to average across chunks.
-    outputs = classifier(
-        [{"raw": chunk.audio, "sampling_rate": sampling_rate} for chunk in chunks],
-        top_k=classifier.model.config.num_labels,
-    )
-    segment_probabilities = [{o["label"]: o["score"] for o in output} for output in outputs]
+    segment_probabilities = []
+    for batch in chunk_batches(chunks, BATCH_SIZE):
+        outputs = classifier(
+            [{"raw": chunk.audio, "sampling_rate": sampling_rate} for chunk in batch],
+            top_k=classifier.model.config.num_labels,
+            batch_size=BATCH_SIZE,
+        )
+        segment_probabilities.extend({o["label"]: o["score"] for o in output} for output in outputs)
+        if verbose:
+            print(f"step 3  scores         ({len(outputs)}, {classifier.model.config.num_labels})")
+        if progress is not None:
+            progress(len(segment_probabilities), len(chunks))
 
     # Step 4: average over chunks and keep the top-k labels.
     return build_result(
@@ -75,4 +94,6 @@ def analyze(audio_path: str, top_k: int = 5) -> AnalysisResult:
 
 
 if __name__ == "__main__":
-    raise SystemExit(run_cli(analyze, "Music genre via transformers.pipeline"))
+    raise SystemExit(
+        run_cli(partial(analyze, verbose=True), "Music genre via transformers.pipeline")
+    )

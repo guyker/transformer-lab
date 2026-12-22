@@ -13,7 +13,7 @@ from examples import genre_pipeline, genre_step_by_step
 class Analyzer:
     name: str
     description: str
-    analyze: Callable[..., AnalysisResult]  # (audio_path, top_k=...) -> AnalysisResult
+    analyze: Callable[..., AnalysisResult]  # also accepts overlap_seconds and progress
 
 
 ANALYZERS: list[Analyzer] = [

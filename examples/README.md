@@ -14,7 +14,7 @@ Suggested reading order: A, then B. Both use the model in
 ## Run
 
 ```powershell
-uv run python -m examples.genre_pipeline     path\to\song.mp3 [more files...] [--top-k 3]
+uv run python -m examples.genre_pipeline     path\to\song.mp3 [--top-k 3] [--overlap-seconds 5]
 uv run python -m examples.genre_step_by_step path\to\song.flac
 ```
 
@@ -23,9 +23,15 @@ uv run python -m examples.genre_step_by_step path\to\song.flac
 Every example module exposes:
 
 ```python
-def analyze(audio_path: str, top_k: int = 5) -> core.result.AnalysisResult
+def analyze(
+    audio_path: str,
+    top_k: int = 5,
+    *,
+    overlap_seconds: float = 0.0,
+    progress: Callable[[int, int], None] | None = None,
+) -> core.result.AnalysisResult
 ```
 
 `AnalysisResult` holds the characteristic name, model id, device, overall top-k predictions
-and per-segment (≈30 s) predictions. The CLI (`core/cli.py`) and the Gradio UI render it
-generically, so they work for any new example without changes.
+and per-segment (≈30 s) predictions. The optional progress callback receives completed and
+total chunk counts. The CLI (`core/cli.py`) and the Gradio UI render results generically.

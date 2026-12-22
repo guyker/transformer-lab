@@ -39,6 +39,9 @@ No audio is included in the repo (copyright); use your own files. The tests gene
 uv run python -m examples.genre_pipeline     "path\to\song.mp3"
 uv run python -m examples.genre_step_by_step "path\to\song.flac" --top-k 3   # prints tensor shapes
 
+# Optionally overlap adjacent chunks (default: 0 seconds)
+uv run python -m examples.genre_pipeline "path\to\song.mp3" --overlap-seconds 5
+
 # Web UI: upload/record audio, pick an example, see overall + per-segment results
 uv run python -m app.gradio_app      # then open http://127.0.0.1:7860
 
@@ -48,6 +51,11 @@ uv run --with jupyterlab jupyter lab notebooks   # or open them in VS Code with 
 
 Long audio is split into ~30 s segments (the model's training clip length); each segment is
 classified and the probabilities are averaged, weighted by segment length, for the overall result.
+Both examples process equal-length segments in bounded batches and the UI reports progress as
+each batch completes. Set `--overlap-seconds` in the CLI or **Chunk overlap** in the UI to a value
+from zero to 29 seconds. This keeps at least one second of advance between overlapping chunks.
+Overlapped audio contributes to each segment
+containing it, so it is counted more than once in the overall average.
 
 > GTZAN is small (1,000 clips) and dated. Treat the genre model as a teaching model:
 > expect rough answers for modern music or genres outside the 10 classes.
@@ -81,7 +89,9 @@ uv run ruff check . ; uv run ruff format --check .
 
 ## Adding a new example
 
-1. Add `examples/<name>.py` exposing `analyze(audio_path: str, top_k: int = 5) -> AnalysisResult`.
+1. Add `examples/<name>.py` exposing `analyze(audio_path: str, top_k: int = 5, *,
+   overlap_seconds: float = 0.0, progress: Callable[[int, int], None] | None = None)
+   -> AnalysisResult`. Call `progress(completed, total)` after each batch when it is provided.
    Load audio with `core.audio`, build the result with `core.result.build_result`, and end with
    `if __name__ == "__main__": raise SystemExit(run_cli(analyze, "..."))`.
    Import only from `core` (a test enforces that examples never import `app` or `gradio`).

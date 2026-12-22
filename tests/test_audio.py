@@ -5,7 +5,13 @@ import shutil
 import numpy as np
 import pytest
 
-from core.audio import SUPPORTED_EXTENSIONS, _load_with_ffmpeg, chunk_audio, load_audio
+from core.audio import (
+    SUPPORTED_EXTENSIONS,
+    _load_with_ffmpeg,
+    chunk_audio,
+    chunk_batches,
+    load_audio,
+)
 
 
 @pytest.mark.parametrize("extension", SUPPORTED_EXTENSIONS)
@@ -59,3 +65,41 @@ def test_chunk_audio_short_input_is_one_chunk():
 def test_chunk_audio_rejects_non_positive_length():
     with pytest.raises(ValueError):
         chunk_audio(np.zeros(10), 10, 0)
+
+
+def test_chunk_audio_overlap_covers_audio_without_an_overlap_only_tail():
+    audio = np.arange(65)
+    chunks = chunk_audio(audio, 1, 30, overlap_seconds=5)
+
+    assert seconds(chunks) == [(0, 30), (25, 55), (50, 65)]
+    np.testing.assert_array_equal(chunks[0].audio[-5:], chunks[1].audio[:5])
+    assert seconds(chunk_audio(np.zeros(30), 1, 30, overlap_seconds=5)) == [(0, 30)]
+    assert seconds(chunk_audio(np.zeros(57), 1, 30, overlap_seconds=5)) == [(0, 30), (25, 57)]
+
+
+@pytest.mark.parametrize("overlap", [-1, 30, 31, float("nan")])
+def test_chunk_audio_rejects_invalid_overlap(overlap):
+    with pytest.raises(ValueError, match="overlap"):
+        chunk_audio(np.zeros(60), 1, 30, overlap_seconds=overlap)
+
+
+def test_chunk_audio_rejects_overlap_rounded_to_chunk_size():
+    with pytest.raises(ValueError, match="sample"):
+        chunk_audio(np.zeros(60), 1, 30, overlap_seconds=29.9)
+
+
+def test_chunk_audio_rejects_near_total_overlap_at_model_sample_rate():
+    audio = np.zeros(31 * 16_000, dtype=np.float32)
+    with pytest.raises(ValueError, match="at least one second"):
+        chunk_audio(audio, overlap_seconds=30 - 1 / 16_000)
+
+    assert seconds(chunk_audio(audio, overlap_seconds=29)) == [(0, 31)]
+
+
+def test_chunk_batches_limits_size_and_does_not_pad_short_chunks():
+    chunks = chunk_audio(np.zeros(95), 1, 30, overlap_seconds=5)
+    assert [[len(chunk.audio) for chunk in batch] for batch in chunk_batches(chunks, 2)] == [
+        [30, 30],
+        [30],
+        [20],
+    ]

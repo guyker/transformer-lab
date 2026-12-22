@@ -1,0 +1,50 @@
+[project]
+name = "transformers-ai"
+version = "0.1.0"
+description = "Readable, runnable examples of Hugging Face Transformers on audio (music genre), plus a Gradio UI."
+readme = "README.md"
+requires-python = ">=3.10,<3.14"
+dependencies = [
+    "transformers>=4.45",
+    "torch>=2.6",
+    "numpy>=1.26",
+    "soundfile>=0.12.1", # bundles libsndfile >= 1.1 -> reads WAV, FLAC and MP3
+    "soxr>=0.3",         # high-quality resampling to 16 kHz
+    "gradio>=5.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "ruff>=0.6",
+    "ipykernel>=6.29",
+    "nbconvert>=7.16",
+]
+
+[tool.uv]
+# This is an application/learning repo, not an installable library.
+package = false
+
+# PyTorch from the CUDA 12.6 index: newer default (CUDA 12.8+) wheels dropped
+# Pascal GPUs (e.g. Quadro P4000). macOS has no CUDA wheels, so it uses PyPI.
+[tool.uv.sources]
+torch = [{ index = "pytorch-cu126", marker = "sys_platform != 'darwin'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cu126"
+url = "https://download.pytorch.org/whl/cu126"
+explicit = true
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+addopts = "-m 'not slow'"
+markers = ["slow: downloads the model and runs real inference (run with: -m slow)"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+extend-include = ["*.ipynb"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]

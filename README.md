@@ -1,9 +1,7 @@
 # transformer-lab
 
-Learning / showcase project: give it an audio file (WAV, FLAC or MP3) and get music
-characteristics back using Hugging Face Transformers. The first characteristic is
-**genre** (the 10 GTZAN classes: blues, classical, country, disco, hiphop, jazz, metal, pop,
-reggae, rock), using [`sanchit-gandhi/distilhubert-finetuned-gtzan`](https://huggingface.co/sanchit-gandhi/distilhubert-finetuned-gtzan).
+A playground for Hugging Face Transformers. Try **Audio / Music genre** (WAV, FLAC or MP3)
+or **Text / Sentiment** (English), change the settings, and inspect the Python that runs.
 
 The **examples are the point**: small, commented files you can read top to bottom.
 They are kept separate from the Gradio UI, which only renders their results.
@@ -28,7 +26,7 @@ directly from its source files; there is no separate build or compilation step.
 - **Audio decoding:** `soundfile` (bundled libsndfile >= 1.1) reads WAV, FLAC and MP3 without
   extra tools. If a file can't be decoded that way, [ffmpeg](https://ffmpeg.org/) on `PATH` is
   used as a fallback. Audio is mixed to mono and resampled to 16 kHz.
-- **Model download:** the first run downloads ~95 MB into the Hugging Face cache.
+- **Model downloads:** each checkpoint is downloaded to the Hugging Face cache on first use.
 
 No audio is included in the repo (copyright); use your own files. The tests generate synthetic tones.
 
@@ -42,12 +40,20 @@ uv run python -m examples.genre_step_by_step "path\to\song.flac" --top-k 3   # p
 # Optionally overlap adjacent chunks (default: 0 seconds)
 uv run python -m examples.genre_pipeline "path\to\song.mp3" --overlap-seconds 5
 
-# Web UI: upload/record audio, pick an example, see overall + per-segment results
+# Text sentiment from the command line
+uv run python -m examples.text_sentiment "I enjoyed this film." --max-length 64
+
+# Web workbench
 uv run python -m app.gradio_app      # then open http://127.0.0.1:7860
 
-# Notebooks (one per example)
+# Notebooks
 uv run --with jupyterlab jupyter lab notebooks   # or open them in VS Code with the .venv kernel
 ```
+
+Choose a **Group** and example in the left catalog. Adjust the settings and select **Run**.
+**Reset defaults** restores the selected example's settings without clearing the input.
+**View code** shows the read-only example module and the settings used in the last successful run
+of that example in the current view.
 
 Long audio is split into ~30 s segments (the model's training clip length); each segment is
 classified and the probabilities are averaged, weighted by segment length, for the overall result.
@@ -66,18 +72,19 @@ Design and contracts are in [`docs/DESIGN.md`](docs/DESIGN.md); AI agents start 
 
 ```
 examples/     the learning material (never imports the UI) - see examples/README.md
-  __init__.py            GENRE_MODEL_ID and CHUNK_SECONDS constants
+  __init__.py            model IDs and audio defaults
   genre_pipeline.py      A: transformers.pipeline("audio-classification")
   genre_step_by_step.py  B: AutoFeatureExtractor + AutoModelForAudioClassification, step by step
-notebooks/    01_genre_pipeline.ipynb, 02_genre_step_by_step.ipynb - mirror the examples
+  text_sentiment.py      English sentiment with transformers.pipeline("text-classification")
+notebooks/    interactive mirrors of the audio examples
 core/         small shared plumbing
   audio.py     load_audio() -> mono float32 @ 16 kHz; chunk_audio() -> ~30 s chunks
   device.py    pick_device() -> "cuda" | "cpu"
   result.py    Prediction / SegmentResult / AnalysisResult + segment aggregation
-  cli.py       the CLI every example shares
+  cli.py       shared audio CLI
 app/          Gradio UI only
-  registry.py   the list of analyzers shown in the UI
-  gradio_app.py renders any AnalysisResult
+  registry.py   example catalog and parameter definitions
+  gradio_app.py workbench for audio and text classification
 tests/        pytest; synthetic audio, model smoke tests marked `slow`
 ```
 
@@ -91,12 +98,7 @@ uv run ruff check . ; uv run ruff format --check .
 
 ## Adding a new example
 
-1. Add `examples/<name>.py` exposing `analyze(audio_path: str, top_k: int = 5, *,
-   overlap_seconds: float = 0.0, progress: Callable[[int, int], None] | None = None)
-   -> AnalysisResult`. Call `progress(completed, total)` after each batch when it is provided.
-   Load audio with `core.audio`, build the result with `core.result.build_result`, and end with
-   `if __name__ == "__main__": raise SystemExit(run_cli(analyze, "..."))`.
-   Import only from `core` (a test enforces that examples never import `app` or `gradio`).
-2. Add one `Analyzer(...)` line to `app/registry.py` - the UI needs no other change.
-3. Optionally add a mirroring notebook, list it in `examples/README.md`, and add a `slow`
-   smoke test in `tests/test_examples.py`.
+Add a standalone Python module under `examples/` and register its callable and settings in
+`app/registry.py`. Audio and text classifiers reuse the existing workbench. A new input or output
+type, such as an image or a transcript, needs a corresponding UI component or result renderer.
+See [the analyzer contract](docs/DESIGN.md#the-analyzer-contract).

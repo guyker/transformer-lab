@@ -4,8 +4,8 @@ Router for AI agents and new developers. Read this first; detail lives in the li
 
 ## What this repository is
 
-transformer-lab is a learning project: it takes an audio file (WAV, FLAC or MP3) and reports
-music characteristics using Hugging Face Transformers. The first characteristic is genre. The
+transformer-lab is a playground for Hugging Face Transformers, with audio genre and English
+text sentiment examples. The
 **readable examples** in `examples/` are the product; `core/`, `app/` and `notebooks/` exist to
 run and display them. Keep every example small, commented and runnable on its own.
 
@@ -22,9 +22,9 @@ run and display them. Keep every example small, commented and runnable on its ow
 ## Rules that must hold
 
 - Dependencies point one way: `app -> examples -> core`. Examples never import `app` or `gradio`.
-- Every example implements the `analyze(...)` contract in `docs/DESIGN.md` and returns
-  `AnalysisResult`; the CLI and UI must keep working without knowing which model ran.
-- Model ids live only in `examples/__init__.py` (`GENRE_MODEL_ID`).
+- Examples keep their inference runnable independently of the UI. See `docs/DESIGN.md` for
+  the catalog contract and supported result types.
+- Model IDs live in `examples/__init__.py`.
 - Classify every label per chunk, then aggregate; never average only the top-k labels.
 - Batch only equal-length chunks; never pad (K-001).
 - Keep the pipeline and step-by-step examples in agreement; the slow tests check this.
@@ -45,7 +45,7 @@ uv run python -m examples.genre_pipeline "path\to\song.mp3" --overlap-seconds 5
 ```
 
 Environment notes: PyTorch comes from the CUDA 12.6 index for Pascal GPU support (K-003). The
-first model run downloads about 95 MB to the Hugging Face cache.
+first run of an example may download its checkpoint to the Hugging Face cache.
 
 ## Where knowledge lives
 

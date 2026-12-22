@@ -6,12 +6,12 @@ run commands are in [`README.md`](../README.md); the reasons behind non-obvious 
 
 ## Goal
 
-A learning project: give it an audio file and get music characteristics back from Hugging Face
-Transformers models. The **examples are the product**: each one is a small file you can read top
+A playground: choose a Hugging Face Transformers example, tune its arguments, run it, and
+inspect the source. The **examples are the product**: each one is a small file you can read top
 to bottom. Everything else (shared helpers, CLI, UI, notebooks) exists to run and display them.
 
-The first characteristic is music genre (10 GTZAN classes) using
-`sanchit-gandhi/distilhubert-finetuned-gtzan`. More characteristics will be added as new examples.
+The current examples classify music genre (10 GTZAN classes) and English sentiment (two SST-2
+labels). The catalog groups by input modality, not by model architecture.
 
 ## Layers
 
@@ -19,7 +19,7 @@ The first characteristic is music genre (10 GTZAN classes) using
 examples/   readable usage examples; one analyzer per file      imports: core only
 core/       audio loading, chunking, device, result format, CLI  imports: no app, no examples
 app/        Gradio UI and the analyzer registry                  imports: core, examples
-notebooks/  one notebook per example, mirroring its steps        imports: core, examples
+notebooks/  interactive mirrors of the audio examples            imports: core, examples
 tests/      fast tests (default) and real-model tests (-m slow)
 ```
 
@@ -57,7 +57,8 @@ The model was fine-tuned on 30-second clips (`examples.CHUNK_SECONDS`), so long 
 
 ### Batching
 
-`chunk_batches` yields at most `examples.BATCH_SIZE` chunks per batch and never mixes chunk
+`chunk_batches` defaults to `examples.BATCH_SIZE` chunks per batch in the audio examples
+and never mixes chunk
 lengths, so no batch needs padding. Padding changes this model's output (see knowledge entry
 K-001), and the two examples must give the same result as unbatched inference.
 
@@ -69,7 +70,12 @@ the top labels per chunk would make the average wrong.
 
 ## The analyzer contract
 
-Every example module exposes:
+The catalog in `app/registry.py` associates a stable ID, modality, name, callable, and typed
+numeric settings with each example. The workbench passes the input as the first positional
+argument, validated settings by keyword, and an optional progress callback. Setting names
+match the callable's keyword arguments. Models and factories stay in `examples/`.
+
+The audio examples expose:
 
 ```python
 def analyze(
@@ -77,6 +83,7 @@ def analyze(
     top_k: int = 5,
     *,
     overlap_seconds: float = 0.0,
+    batch_size: int = 2,
     progress: Callable[[int, int], None] | None = None,
 ) -> AnalysisResult
 ```
@@ -85,11 +92,13 @@ def analyze(
 - Load the model once with `functools.lru_cache`; the UI calls `analyze` repeatedly.
 - Choose the device with `core.device.pick_device()`.
 - Build the return value with `core.result.build_result`.
-- End the module with `run_cli(...)` so it runs as `python -m examples.<name>`.
+- Use `run_cli(...)` for the shared audio command line.
 
 `AnalysisResult` (`core/result.py`) holds the characteristic name, model id, device, audio length,
 elapsed time, overall top-k predictions, and per-segment start/end with top-k predictions. The CLI
-and UI render any `AnalysisResult` without knowing which model produced it.
+and UI render any `AnalysisResult` without knowing which model produced it. The sentiment
+example instead takes text and a `max_length` in tokens, and returns a `ClassificationResult`
+with overall scores and metadata but no timeline.
 
 ## The two genre examples
 
@@ -103,11 +112,14 @@ both print intermediate shapes.
 
 ## UI
 
-`app/registry.py` lists the analyzers (`ANALYZERS`). `app/gradio_app.py` builds the page from that
-list and renders results generically:
+`app/gradio_app.py` builds a left-hand group selector and filtered example list from the registry.
+The workbench renders the selected input and numeric settings, plus **Reset defaults**, without
+loading the model. Inference happens only on **Run**.
 
-- inputs: upload or record audio, analyzer dropdown, top-k slider, chunk overlap;
-- outputs: overall label scores, per-segment table, summary with model, device and timing;
+- inputs: uploaded/recorded audio or English text, plus the selected example's settings;
+- outputs: overall label scores and metadata, plus a segment table for audio;
+- **View code**: read-only Python source resolved from the registered callable's module, and
+  settings from the last successful run in the current view; it never reads a user-supplied path;
 - progress: shown on the **Overall** output only (`show_progress_on`), updated per batch;
 - expected errors (`OSError`, `ValueError`) are shown with `gr.Error`.
 
@@ -125,15 +137,17 @@ PyTorch comes from the CUDA 12.6 wheel index on Windows and Linux (see knowledge
 
 Tests generate synthetic audio; no copyrighted audio is stored in the repository.
 
-## Adding a characteristic
+## Adding an experiment
 
-1. Add `examples/<name>.py` implementing the analyzer contract above.
+1. Add a standalone `examples/<name>.py` implementing the relevant analyzer contract.
 2. If it uses a new model, add its id as a constant in `examples/__init__.py`.
-3. Add one `Analyzer(...)` entry to `app/registry.py`; the UI needs no other change.
-4. Add a mirroring notebook, a row in `examples/README.md`, and a slow smoke test.
+3. Register it with its modality and settings. Existing audio or text classification examples
+   reuse the same components. A new modality (e.g. images) or result type (e.g. transcripts)
+   needs an input component or renderer; do not force transcripts into classification scores.
+4. Add a row in `examples/README.md`, focused tests, and a notebook when it helps teach the model.
 5. Update this document if the contract or data flow changes.
 
 ## Planned, not built
 
-From the original plan: BPM and key (with a non-transformer baseline for comparison), instrument
-tagging (AST/AudioSet), CLAP zero-shot labels, and a fine-tuning example.
+Potential experiments: speech recognition, more text classification, image classification,
+BPM/key, instrument tagging, and CLAP zero-shot labels.

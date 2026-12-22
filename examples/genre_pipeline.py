@@ -35,7 +35,7 @@ from core.audio import chunk_audio, chunk_batches, load_audio
 from core.cli import run_cli
 from core.device import pick_device
 from core.result import AnalysisResult, build_result
-from examples import BATCH_SIZE, CHUNK_SECONDS, GENRE_MODEL_ID
+from examples import BATCH_SIZE, CHUNK_SECONDS, GENRE_MODEL_ID, MAX_AUDIO_BATCH_SIZE
 
 
 @lru_cache(maxsize=1)
@@ -49,9 +49,12 @@ def analyze(
     top_k: int = 5,
     *,
     overlap_seconds: float = 0.0,
+    batch_size: int = BATCH_SIZE,
     progress: Callable[[int, int], None] | None = None,
     verbose: bool = False,
 ) -> AnalysisResult:
+    if not 1 <= batch_size <= MAX_AUDIO_BATCH_SIZE:
+        raise ValueError(f"Audio batch size must be between 1 and {MAX_AUDIO_BATCH_SIZE}.")
     started = time.perf_counter()
     classifier = get_classifier()
 
@@ -69,11 +72,11 @@ def analyze(
     # Step 3: classify every chunk. Asking for all labels (top_k = number of classes) gives
     # us full probability distributions, which we need to average across chunks.
     segment_probabilities = []
-    for batch in chunk_batches(chunks, BATCH_SIZE):
+    for batch in chunk_batches(chunks, batch_size):
         outputs = classifier(
             [{"raw": chunk.audio, "sampling_rate": sampling_rate} for chunk in batch],
             top_k=classifier.model.config.num_labels,
-            batch_size=BATCH_SIZE,
+            batch_size=batch_size,
         )
         segment_probabilities.extend({o["label"]: o["score"] for o in output} for output in outputs)
         if verbose:

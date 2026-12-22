@@ -10,7 +10,7 @@ dependencies = [
     "numpy>=1.26",
     "soundfile>=0.12.1", # bundles libsndfile >= 1.1 -> reads WAV, FLAC and MP3
     "soxr>=0.3",         # high-quality resampling to 16 kHz
-    "gradio>=5.0",
+    "gradio>=6.0",
 ]
 
 [dependency-groups]

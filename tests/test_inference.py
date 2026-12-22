@@ -1,15 +1,18 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from types import SimpleNamespace
 
+import gradio as gr
 import numpy as np
 import pytest
 import torch
 
 from app import gradio_app
+from app.registry import catalog_choices, get_analyzer
 from core.cli import run_cli
 from core.result import AnalysisResult, Prediction, SegmentResult
-from examples import genre_pipeline, genre_step_by_step
+from examples import genre_pipeline, genre_step_by_step, text_sentiment
 
 
 class FakeInputs(dict):
@@ -68,15 +71,19 @@ def test_both_examples_batch_report_progress_and_agree(monkeypatch, capsys):
         "audio.wav",
         overlap_seconds=5,
         progress=lambda *args: pipeline_progress.append(args),
+        batch_size=3,
         verbose=True,
     )
     manual_result = genre_step_by_step.analyze(
-        "audio.wav", overlap_seconds=5, progress=lambda *args: manual_progress.append(args)
+        "audio.wav",
+        overlap_seconds=5,
+        progress=lambda *args: manual_progress.append(args),
+        batch_size=3,
     )
 
-    assert pipeline.batches == [(2, 2), (1, 2), (1, 2)]
-    assert extractor.batches == [2, 1, 1]
-    assert pipeline_progress == manual_progress == [(2, 4), (3, 4), (4, 4)]
+    assert pipeline.batches == [(3, 3), (1, 3)]
+    assert extractor.batches == [3, 1]
+    assert pipeline_progress == manual_progress == [(3, 4), (4, 4)]
     assert [(s.start, s.end) for s in pipeline_result.segments] == [
         (0, 30),
         (25, 55),
@@ -100,34 +107,41 @@ def test_cli_passes_overlap_to_analyzer(capsys):
     assert "result" in capsys.readouterr().out
 
 
-def test_ui_forwards_overlap_and_reports_batch_progress(monkeypatch):
+def test_ui_forwards_overlap_and_reports_batch_progress():
     prediction = Prediction("rock", 0.8)
     result = AnalysisResult(
         "genre", "model", "cpu", 30, 1, [prediction], [SegmentResult(0, 30, [prediction])]
     )
     calls, updates = [], []
 
-    def analyze(path, *, top_k, overlap_seconds, progress):
-        calls.append((path, top_k, overlap_seconds))
+    def analyze(path, *, top_k, overlap_seconds, batch_size, progress):
+        calls.append((path, top_k, overlap_seconds, batch_size))
         progress(1, 2)
         progress(2, 2)
         return result
 
-    monkeypatch.setattr(gradio_app, "get_analyzer", lambda _: SimpleNamespace(analyze=analyze))
-    scores, rows, info = gradio_app.run(
-        "audio.wav", "test", 3, 5, progress=lambda value, **kw: updates.append((value, kw["desc"]))
+    analyzer = replace(get_analyzer("genre-pipeline"), analyze=analyze)
+    scores, rows, info, arguments = gradio_app.run(
+        analyzer,
+        "audio.wav",
+        [3, 5, 1],
+        progress=lambda value, **kw: updates.append((value, kw["desc"])),
     )
 
-    assert calls == [("audio.wav", 3, 5)]
+    assert calls == [("audio.wav", 3, 5, 1)]
     assert [value for value, _ in updates] == [0, (1, 2), (2, 2)]
     assert scores == {"rock": 0.8}
     assert rows[0][2] == "rock"
     assert "rock" in info
+    assert arguments == {"top_k": 3, "overlap_seconds": 5, "batch_size": 1}
 
 
 def test_analyze_displays_progress_on_only_one_output():
-    ui = gradio_app.build_ui()
-    analyze = next(event for event in ui.config["dependencies"] if event["api_name"] == "run")
+    with gr.Blocks() as ui:
+        gradio_app.build_experiment(get_analyzer("genre-pipeline"))
+    analyze = next(
+        event for event in ui.config["dependencies"] if event["api_name"] == "run_selected"
+    )
     overall = next(
         component
         for component in ui.config["components"]
@@ -135,3 +149,29 @@ def test_analyze_displays_progress_on_only_one_output():
     )
 
     assert analyze["show_progress_on"] == [overall["id"]]
+
+
+def test_text_workbench_uses_text_settings_and_actual_source(monkeypatch):
+    analyzer = get_analyzer("text-sentiment")
+    calls = []
+
+    def classify(text, **kwargs):
+        calls.append((text, kwargs))
+        return [{"label": "NEGATIVE", "score": 0.1}, {"label": "POSITIVE", "score": 0.9}]
+
+    classify.device = "cpu"
+    monkeypatch.setattr(text_sentiment, "get_classifier", lambda: classify)
+    assert [choice[1] for choice in catalog_choices("Text")] == [analyzer.id]
+    filename, source = analyzer.source()
+    assert filename == "examples/text_sentiment.py"
+    assert 'pipeline("text-classification"' in source
+
+    scores, rows, info, arguments = gradio_app.run(analyzer, "Great!", [1, 64], gr.Progress())
+    assert calls == [("Great!", {"truncation": True, "max_length": 64, "top_k": None})]
+    assert scores == {"POSITIVE": 0.9}
+    assert rows == []
+    assert "sentiment" in info and "segment" not in info
+    assert arguments == {"top_k": 1, "max_length": 64}
+
+    with pytest.raises(gr.Error, match="whole number"):
+        gradio_app.run(analyzer, "Great!", [1, 64.5], gr.Progress())

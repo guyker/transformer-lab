@@ -4,16 +4,24 @@ from __future__ import annotations
 
 import gradio as gr
 
-from app.registry import ANALYZERS, get_analyzer
-from core.audio import MIN_OVERLAP_HOP_SECONDS
-from core.result import AnalysisResult
-from examples import CHUNK_SECONDS
+from app.registry import ANALYZERS, Analyzer, catalog_choices, get_analyzer
+from core.result import AnalysisResult, ClassificationResult
 
 SEGMENT_HEADERS = ["start (s)", "end (s)", "top label", "score", "runners-up"]
 DEFAULT_PROGRESS = gr.Progress()
+WORKBENCH_CSS = """
+.gradio-container { --body-background-fill: #eef2f4; --body-text-color: #172a38; }
+.gradio-container.dark, .dark .gradio-container {
+    --body-background-fill: #172a38; --body-text-color: #eef2f4;
+}
+.lab-catalog { border-inline-start: 2px solid #b9c9d0; padding-inline-start: 12px; }
+.lab-run { background: #165d83 !important; color: white !important; }
+"""
 
 
-def render(result: AnalysisResult) -> tuple[dict[str, float], list[list], str]:
+def render(
+    result: AnalysisResult | ClassificationResult,
+) -> tuple[dict[str, float], list[list], str]:
     """Turn any AnalysisResult into (label scores, segment table rows, info markdown)."""
     scores = {p.label: p.score for p in result.overall}
     rows = [
@@ -24,81 +32,125 @@ def render(result: AnalysisResult) -> tuple[dict[str, float], list[list], str]:
             f"{s.predictions[0].score:.1%}",
             ", ".join(f"{p.label} {p.score:.0%}" for p in s.predictions[1:3]),
         ]
-        for s in result.segments
+        for s in (result.segments if isinstance(result, AnalysisResult) else ())
     ]
+    duration = (
+        f"{result.audio_seconds:.1f}s of audio, {len(result.segments)} segment(s) | "
+        if isinstance(result, AnalysisResult)
+        else ""
+    )
     info = (
         f"**{result.characteristic}**: `{result.top.label}` ({result.top.score:.1%})  \n"
         f"model `{result.model_id}` on `{result.device}` | "
-        f"{result.audio_seconds:.1f}s of audio, {len(result.segments)} segment(s), "
-        f"analyzed in {result.elapsed_seconds:.2f}s"
+        f"{duration}ran in {result.elapsed_seconds:.2f}s"
     )
     return scores, rows, info
 
 
 def run(
-    audio_path: str | None,
-    analyzer_name: str,
-    top_k: int,
-    overlap_seconds: float | None = 0.0,
-    progress: gr.Progress = DEFAULT_PROGRESS,
-):
-    if not audio_path:
-        raise gr.Error("Upload or record some audio first.")
-    if overlap_seconds is None:
-        raise gr.Error("Enter the chunk overlap in seconds.")
+    analyzer: Analyzer,
+    source: str | None,
+    values: list[float | None],
+    progress: gr.Progress,
+) -> tuple[dict[str, float], list[list], str, dict[str, int | float]]:
+    if not source or not source.strip():
+        message = "Upload or record audio first." if analyzer.group == "Audio" else "Enter text."
+        raise gr.Error(message)
 
     def report_progress(completed: int, total: int) -> None:
-        progress((completed, total), desc=f"Classified {completed} of {total} segments")
+        if analyzer.group == "Audio":
+            progress((completed, total), desc=f"Classified {completed} of {total} segments")
 
-    progress(0, desc="Loading model and audio")
     try:
-        result = get_analyzer(analyzer_name).analyze(
-            audio_path,
-            top_k=int(top_k),
-            overlap_seconds=float(overlap_seconds),
-            progress=report_progress,
-        )
+        arguments = {
+            setting.argument: setting.parse(value)
+            for setting, value in zip(analyzer.settings, values, strict=True)
+        }
+        progress(0, desc="Loading model and preparing input")
+        result = analyzer.analyze(source, **arguments, progress=report_progress)
     except (OSError, ValueError) as error:
         raise gr.Error(str(error)) from error
-    return render(result)
+    return (*render(result), arguments)
+
+
+def build_experiment(analyzer: Analyzer) -> None:
+    filename, source_code = analyzer.source()
+    with gr.Row():
+        with gr.Column(scale=3, min_width=280):
+            gr.Markdown(f"## {analyzer.name}\n{analyzer.description}")
+            if analyzer.group == "Audio":
+                source = gr.Audio(sources=["upload", "microphone"], type="filepath", label="Audio")
+            else:
+                source = gr.Textbox(
+                    label="English text", lines=5, placeholder="Write or paste text"
+                )
+            settings = [
+                gr.Number(
+                    value=setting.default,
+                    minimum=setting.minimum,
+                    maximum=setting.maximum,
+                    label=setting.label,
+                    info=setting.help,
+                )
+                for setting in analyzer.settings
+            ]
+            with gr.Row():
+                button = gr.Button("Run", variant="primary", elem_classes="lab-run")
+                reset = gr.Button("Reset defaults", variant="secondary")
+        with gr.Column(scale=4, min_width=300), gr.Tabs(selected="results"):
+            with gr.Tab("Results", id="results"):
+                overall = gr.Label(label="Overall")
+                info = gr.Markdown("Run this example to see predictions.")
+                segments = gr.Dataframe(
+                    headers=SEGMENT_HEADERS, label="Per segment", visible=analyzer.group == "Audio"
+                )
+            with gr.Tab("View code", id="code"):
+                gr.Markdown(f"The Python module used by this run: `{filename}`")
+                gr.Code(source_code, language="python", interactive=False, lines=18, max_lines=24)
+                arguments = gr.JSON(label="Settings used in the last successful run")
+
+    def run_selected(inputs, progress: gr.Progress = DEFAULT_PROGRESS):
+        return run(analyzer, inputs[source], [inputs[setting] for setting in settings], progress)
+
+    button.click(
+        run_selected,
+        inputs={source, *settings},
+        outputs=[overall, segments, info, arguments],
+        show_progress_on=overall,
+    )
+    reset.click(
+        fn=lambda: [setting.default for setting in analyzer.settings],
+        outputs=settings,
+        queue=False,
+        show_progress="hidden",
+    )
 
 
 def build_ui() -> gr.Blocks:
-    with gr.Blocks(title="transformers-ai: music characteristics") as demo:
-        gr.Markdown(
-            "# Music characteristics with Transformers\n"
-            "Upload a WAV / FLAC / MP3 (or record), pick an example, press **Analyze**. "
-            "Long files are split into ~30 s segments and averaged."
-        )
+    groups = list(dict.fromkeys(analyzer.group for analyzer in ANALYZERS))
+    initial_choices = catalog_choices(groups[0])
+    with gr.Blocks(title="Transformer Lab") as demo:
+        gr.Markdown("# Transformer Lab\nChoose an example, tune its settings, and run it.")
         with gr.Row():
-            with gr.Column():
-                audio = gr.Audio(sources=["upload", "microphone"], type="filepath", label="Audio")
-                analyzer = gr.Dropdown(
-                    [a.name for a in ANALYZERS], value=ANALYZERS[0].name, label="Example"
+            with gr.Column(scale=1, min_width=200, elem_classes="lab-catalog"):
+                group = gr.Radio(groups, value=groups[0], label="Group", interactive=True)
+                selected = gr.Radio(
+                    initial_choices, value=initial_choices[0][1], label="Examples", interactive=True
                 )
-                description = gr.Markdown(ANALYZERS[0].description)
-                top_k = gr.Slider(1, 10, value=5, step=1, label="Top-k labels")
-                overlap = gr.Number(
-                    value=0,
-                    minimum=0,
-                    maximum=CHUNK_SECONDS - MIN_OVERLAP_HOP_SECONDS,
-                    label="Chunk overlap (seconds)",
-                )
-                button = gr.Button("Analyze", variant="primary")
-            with gr.Column():
-                info = gr.Markdown()
-                overall = gr.Label(label="Overall")
-                segments = gr.Dataframe(headers=SEGMENT_HEADERS, label="Per segment")
+            with gr.Column(scale=5, min_width=320):
 
-        analyzer.change(lambda name: get_analyzer(name).description, analyzer, description)
-        button.click(
-            run,
-            [audio, analyzer, top_k, overlap],
-            [overall, segments, info],
-            show_progress_on=overall,
-        )
+                @gr.render(inputs=selected)
+                def workbench(analyzer_id: str | None):
+                    if analyzer_id is not None:
+                        build_experiment(get_analyzer(analyzer_id))
+
+        def filter_catalog(group_name: str):
+            choices = catalog_choices(group_name)
+            return gr.update(choices=choices, value=choices[0][1] if choices else None)
+
+        group.change(filter_catalog, group, selected, queue=False, show_progress="hidden")
     return demo
 
 
 if __name__ == "__main__":
-    build_ui().launch()
+    build_ui().launch(css=WORKBENCH_CSS)

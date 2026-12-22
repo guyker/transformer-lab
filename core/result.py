@@ -25,6 +25,21 @@ class SegmentResult:
 
 
 @dataclass(frozen=True)
+class ClassificationResult:
+    """Scores for an input that does not have a segment timeline."""
+
+    characteristic: str
+    model_id: str
+    device: str
+    elapsed_seconds: float
+    overall: list[Prediction]
+
+    @property
+    def top(self) -> Prediction:
+        return self.overall[0]
+
+
+@dataclass(frozen=True)
 class AnalysisResult:
     characteristic: str  # e.g. "genre"
     model_id: str

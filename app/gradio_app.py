@@ -93,6 +93,11 @@ def run(
     return scores, rows, info, arguments
 
 
+def start_run(count: int) -> tuple[None, None, str, int]:
+    count += 1
+    return None, None, f"Run {count} started at {datetime.now():%H:%M:%S}.", count
+
+
 def build_experiment(analyzer: Analyzer) -> None:
     filename, source_code = analyzer.source()
     with gr.Row():
@@ -137,12 +142,24 @@ def build_experiment(analyzer: Analyzer) -> None:
                 gr.Code(source_code, language="python", interactive=False, lines=18, max_lines=24)
                 arguments = gr.JSON(label="Settings used in the last successful run")
 
-    def run_selected(inputs, progress: gr.Progress = DEFAULT_PROGRESS):
-        return run(analyzer, inputs[source], [inputs[setting] for setting in settings], progress)
+    run_count = gr.State(0)
 
+    def run_selected(inputs, progress: gr.Progress = DEFAULT_PROGRESS):
+        scores, rows, details, used = run(
+            analyzer, inputs[source], [inputs[setting] for setting in settings], progress
+        )
+        return scores, rows, f"{details}  \nrun {inputs[run_count]}", used
+
+    # Clear the previous output first, so even a run that finishes in milliseconds is visible.
     button.click(
+        start_run,
+        inputs=run_count,
+        outputs=[overall, segments, info, run_count],
+        queue=False,
+        show_progress="hidden",
+    ).then(
         run_selected,
-        inputs={source, *settings},
+        inputs={source, run_count, *settings},
         outputs=[overall, segments, info, arguments],
         show_progress_on=overall,
     )

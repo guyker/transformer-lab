@@ -161,6 +161,21 @@ def test_analyze_displays_progress_on_only_one_output():
     assert analyze["show_progress_on"] == [overall["id"]]
 
 
+def test_run_clears_previous_output_before_inference_and_counts_runs():
+    with gr.Blocks() as ui:
+        gradio_app.build_experiment(get_analyzer("text-sentiment"))
+    events = ui.config["dependencies"]
+    start = next(event for event in events if event["api_name"] == "start_run")
+    analyze = next(event for event in events if event["api_name"] == "run_selected")
+    overall = next(c["id"] for c in ui.config["components"] if c["props"].get("label") == "Overall")
+
+    assert start["queue"] is False and overall in start["outputs"]
+    assert analyze["trigger_after"] == start["id"]
+    cleared_scores, cleared_rows, message, count = gradio_app.start_run(1)
+    assert (cleared_scores, cleared_rows, count) == (None, None, 2)
+    assert message.startswith("Run 2 started")
+
+
 def test_text_workbench_uses_text_settings_and_actual_source(monkeypatch):
     analyzer = get_analyzer("text-sentiment")
     calls = []

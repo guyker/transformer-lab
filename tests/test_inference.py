@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from threading import Event
 from types import SimpleNamespace
 
 import gradio as gr
@@ -174,6 +175,60 @@ def test_run_clears_previous_output_before_inference_and_counts_runs():
     cleared_scores, cleared_rows, message, count = gradio_app.start_run(1)
     assert (cleared_scores, cleared_rows, count) == (None, None, 2)
     assert message.startswith("Run 2 started")
+
+
+def test_long_run_warns_then_displays_result(monkeypatch):
+    started, release = Event(), Event()
+    updates = []
+
+    def slow_run(analyzer, source, values, progress):
+        progress(0, desc="Loading model")
+        started.set()
+        assert release.wait(5)
+        return {"positive": 0.9}, [], "Finished", {"top_k": 1}
+
+    monkeypatch.setattr(gradio_app, "run", slow_run)
+    monkeypatch.setattr(gradio_app, "WAIT_WARNING_SECONDS", 0.01)
+    results = gradio_app.run_with_feedback(
+        get_analyzer("text-sentiment"),
+        "Hello",
+        [1, 64],
+        3,
+        lambda value, **kw: updates.append((value, kw["desc"])),
+    )
+    try:
+        warning = next(results)
+        assert started.is_set()
+        assert "Run 3 is still working" in warning[2]
+        assert "download a model" in warning[2]
+        assert updates == [(0, "Loading model")]
+    finally:
+        release.set()
+    assert next(results) == ({"positive": 0.9}, [], "Finished  \nrun 3", {"top_k": 1})
+    with pytest.raises(StopIteration):
+        next(results)
+
+
+@pytest.mark.parametrize("unexpected", [False, True])
+def test_run_errors_remain_visible(monkeypatch, caplog, unexpected):
+    def fail(*args):
+        if unexpected:
+            raise RuntimeError("internal detail")
+        raise gr.Error("Cannot load model.")
+
+    monkeypatch.setattr(gradio_app, "run", fail)
+    result = list(
+        gradio_app.run_with_feedback(
+            get_analyzer("text-sentiment"), "Hello", [1, 64], 2, gr.Progress()
+        )
+    )
+    assert len(result) == 1
+    assert "**Run 2 failed:**" in result[0][2]
+    if unexpected:
+        assert "Check the app terminal" in result[0][2]
+        assert "internal detail" in caplog.text
+    else:
+        assert "Cannot load model." in result[0][2]
 
 
 def test_text_workbench_uses_text_settings_and_actual_source(monkeypatch):

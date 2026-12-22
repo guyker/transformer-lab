@@ -122,7 +122,9 @@ loading the model. Inference happens only on **Run**.
 - **View code**: read-only, commented Python source resolved from the registered module, and
   settings from the last successful run in the current view; it never reads a user-supplied path;
 - progress: shown on one output only (`show_progress_on`), updated per batch for genre;
-- expected errors (`OSError`, `ValueError`) are shown with `gr.Error`.
+- runs without progress updates display a warning after 15 seconds; they continue running rather
+  than being forcibly cancelled, and the first run may need to download the model;
+- errors remain visible in the results; unexpected failures are logged in the app terminal.
 
 ## Device and environment
 

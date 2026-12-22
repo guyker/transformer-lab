@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import logging
+from collections.abc import Iterator
 from datetime import datetime
+from queue import Empty, Queue
+from threading import Thread
 
 import gradio as gr
 
@@ -11,6 +15,8 @@ from core.result import AnalysisResult, ClassificationResult, TranscriptResult
 
 SEGMENT_HEADERS = ["start (s)", "end (s)", "top label", "score", "runners-up"]
 DEFAULT_PROGRESS = gr.Progress()
+WAIT_WARNING_SECONDS = 15
+logger = logging.getLogger(__name__)
 WORKBENCH_CSS = """
 .gradio-container { --body-background-fill: #eef2f4; --body-text-color: #172a38; }
 .gradio-container.dark, .dark .gradio-container {
@@ -98,6 +104,53 @@ def start_run(count: int) -> tuple[None, None, str, int]:
     return None, None, f"Run {count} started at {datetime.now():%H:%M:%S}.", count
 
 
+def run_with_feedback(
+    analyzer: Analyzer,
+    source: str | None,
+    values: list[float | None],
+    count: int,
+    progress: gr.Progress,
+) -> Iterator[tuple]:
+    events: Queue[tuple[str, object]] = Queue()
+
+    def report_progress(value, **kwargs):
+        events.put(("progress", (value, kwargs)))
+
+    def execute():
+        try:
+            events.put(("result", run(analyzer, source, values, report_progress)))
+        except gr.Error as error:
+            events.put(("error", error.message))
+        except Exception:
+            logger.exception("Run %s failed for %s", count, analyzer.id)
+            events.put(("error", "Unexpected error. Check the app terminal for details."))
+
+    Thread(target=execute, daemon=True).start()
+    while True:
+        try:
+            kind, payload = events.get(timeout=WAIT_WARNING_SECONDS)
+        except Empty:
+            yield (
+                gr.skip(),
+                gr.skip(),
+                f"Run {count} is still working. The first run may download a model; "
+                "a slow connection or device can also cause a long wait. "
+                "Check the app terminal for details; avoid starting the same run again.",
+                gr.skip(),
+            )
+            continue
+        if kind == "progress":
+            value, kwargs = payload
+            progress(value, **kwargs)
+        elif kind == "error":
+            yield None, None, f"**Run {count} failed:** {payload}", gr.skip()
+            return
+        else:
+            scores, rows, details, used = payload
+            yield scores, rows, f"{details}  \nrun {count}", used
+            return
+
+
 def build_experiment(analyzer: Analyzer) -> None:
     filename, source_code = analyzer.source()
     with gr.Row():
@@ -145,10 +198,13 @@ def build_experiment(analyzer: Analyzer) -> None:
     run_count = gr.State(0)
 
     def run_selected(inputs, progress: gr.Progress = DEFAULT_PROGRESS):
-        scores, rows, details, used = run(
-            analyzer, inputs[source], [inputs[setting] for setting in settings], progress
+        yield from run_with_feedback(
+            analyzer,
+            inputs[source],
+            [inputs[setting] for setting in settings],
+            inputs[run_count],
+            progress,
         )
-        return scores, rows, f"{details}  \nrun {inputs[run_count]}", used
 
     # Clear the previous output first, so even a run that finishes in milliseconds is visible.
     button.click(

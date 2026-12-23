@@ -11,3 +11,6 @@ flagged/
 *.mp3
 *.flac
 *.wav
+
+# Per-machine settings (see .env.example).
+.env

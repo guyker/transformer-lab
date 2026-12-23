@@ -8,9 +8,9 @@ import torch
 from app.gradio_app import render
 from app.registry import get_analyzer
 from core.audio import chunk_audio, load_audio
-from examples import CHUNK_SECONDS, GENRE_MODEL_ID
-from examples.genre_step_by_step import load_model
-from examples.text_sentiment import analyze as analyze_sentiment
+from examples.audio import CHUNK_SECONDS, GENRE_MODEL_ID
+from examples.audio.genre_step_by_step import load_model
+from examples.text.sentiment import analyze as analyze_sentiment
 
 GENRE_ANALYZERS = [get_analyzer("genre-pipeline"), get_analyzer("genre-step-by-step")]
 GTZAN_GENRES = {

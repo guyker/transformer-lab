@@ -1,7 +1,7 @@
 """Recognize one short spoken command with Wav2Vec2.
 
 Try a clip saying "yes", "stop", or "go". This predicts a fixed vocabulary,
-not a transcript. Run: uv run python -m examples.speech_commands command.wav --top-k 3
+not a transcript. Run: uv run python -m examples.audio.speech_commands command.wav --top-k 3
 """
 
 from __future__ import annotations
@@ -15,7 +15,9 @@ from core.audio import load_audio
 from core.cli import run_single_cli
 from core.device import pick_device
 from core.result import ClassificationResult, Prediction
-from examples import SPEECH_COMMANDS_MODEL_ID
+
+# The Hugging Face Hub checkpoint this example downloads and runs.
+MODEL_ID = "superb/wav2vec2-base-superb-ks"
 
 DEFAULT_TOP_K = 3
 MAX_TOP_K = 12
@@ -23,7 +25,7 @@ MAX_TOP_K = 12
 
 @lru_cache(maxsize=1)
 def get_classifier():
-    return pipeline("audio-classification", model=SPEECH_COMMANDS_MODEL_ID, device=pick_device())
+    return pipeline("audio-classification", model=MODEL_ID, device=pick_device())
 
 
 def analyze(
@@ -44,7 +46,7 @@ def analyze(
     scores = classifier({"raw": waveform, "sampling_rate": sampling_rate}, top_k=top_k)
     return ClassificationResult(
         "speech command",
-        SPEECH_COMMANDS_MODEL_ID,
+        MODEL_ID,
         str(classifier.device),
         time.perf_counter() - started,
         [Prediction(item["label"], item["score"]) for item in scores],

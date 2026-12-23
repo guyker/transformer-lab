@@ -12,9 +12,9 @@ run and display them. Keep every example small, commented and runnable on its ow
 
 | Folder | What it is | Read first |
 |---|---|---|
-| `examples/` | One analyzer per file; imports only `core` | `docs/DESIGN.md` (analyzer contract), `examples/README.md` |
-| `core/` | Audio loading, chunking, batching, device, result format, shared CLI | `docs/DESIGN.md` (data flow) |
-| `app/` | Gradio UI and the analyzer registry | `docs/DESIGN.md` (UI) |
+| `examples/<group>/` | One analyzer per file; imports only `core` | `docs/DESIGN.md` (analyzer contract), `examples/README.md` |
+| `core/` | Audio/image loading, chunking, batching, device, result types, shared CLI, `.env` config | `docs/DESIGN.md` (data flow) |
+| `app/` | Catalog schema (`spec.py`), per-group catalog entries (`catalog/`), registry, Gradio UI | `docs/DESIGN.md` (analyzer contract, UI) |
 | `notebooks/` | One notebook per example, mirroring its steps | the matching example |
 | `tests/` | Fast tests by default; real-model tests marked `slow` | `docs/DESIGN.md` (tests) |
 
@@ -26,7 +26,11 @@ run and display them. Keep every example small, commented and runnable on its ow
 - Every module displayed in **View code** must include clear teaching comments explaining the
   model-specific steps and why they matter. Include a runnable usage example and explain input
   limits or settings where they affect the output; do not comment obvious Python syntax.
-- Model IDs live in `examples/__init__.py`.
+- Each example module declares its checkpoint as `MODEL_ID`; catalog entries list every model id
+  they use. Shared audio genre constants live in `examples/audio/__init__.py`.
+- Catalog entries are data only; the UI must not special-case an example. Every entry needs
+  complete `About` content; `tests/test_catalog.py` must pass.
+- Keep models small enough for an 8 GB Pascal GPU in fp32 (under about 1 B parameters).
 - Classify every label per chunk, then aggregate; never average only the top-k labels.
 - Batch only equal-length chunks; never pad (K-001).
 - Keep the pipeline and step-by-step examples in agreement; the slow tests check this.
@@ -43,11 +47,12 @@ uv run pytest                                      # fast tests, no model downlo
 uv run pytest -m slow                              # downloads the model; real inference
 uv run ruff check . ; uv run ruff format --check . # lint and format (includes notebooks)
 uv run python -m app.gradio_app                    # UI at http://127.0.0.1:7860
-uv run python -m examples.genre_pipeline "path\to\song.mp3" --overlap-seconds 5
+uv run python -m examples.audio.genre_pipeline "path\to\song.mp3" --overlap-seconds 5
 ```
 
 Environment notes: PyTorch comes from the CUDA 12.6 index for Pascal GPU support (K-003). The
-first run of an example may download its checkpoint to the Hugging Face cache.
+first run of an example may download its checkpoint to the Hugging Face cache; set `HF_HOME` in the
+local, uncommitted `.env` (see `.env.example`) to move the cache.
 
 ## Where knowledge lives
 

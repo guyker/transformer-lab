@@ -1,6 +1,6 @@
 """Rank candidate topics for English text without training a new classifier.
 
-Run: uv run python -m examples.text_topic "The team won the final." --top-k 2
+Run: uv run python -m examples.text.topic "The team won the final." --top-k 2
 """
 
 from __future__ import annotations
@@ -13,7 +13,9 @@ from transformers import pipeline
 from core.cli import run_single_cli
 from core.device import pick_device
 from core.result import ClassificationResult, Prediction
-from examples import TOPIC_MODEL_ID
+
+# The Hugging Face Hub checkpoint this example downloads and runs.
+MODEL_ID = "typeform/distilbert-base-uncased-mnli"
 
 TOPICS = ("business", "politics", "science", "sports", "technology")
 DEFAULT_TOP_K = 3
@@ -21,7 +23,7 @@ DEFAULT_TOP_K = 3
 
 @lru_cache(maxsize=1)
 def get_classifier():
-    return pipeline("zero-shot-classification", model=TOPIC_MODEL_ID, device=pick_device())
+    return pipeline("zero-shot-classification", model=MODEL_ID, device=pick_device())
 
 
 def analyze(
@@ -48,7 +50,7 @@ def analyze(
     ]
     return ClassificationResult(
         "topic",
-        TOPIC_MODEL_ID,
+        MODEL_ID,
         str(classifier.device),
         time.perf_counter() - started,
         predictions[:top_k],

@@ -1,6 +1,6 @@
 """Classify an image step by step with ResNet-50, a convolutional baseline for ViT.
 
-Run: uv run python -m examples.image_resnet photo.jpg --top-k 3
+Run: uv run python -m examples.image.resnet photo.jpg --top-k 3
 """
 
 from __future__ import annotations
@@ -15,7 +15,9 @@ from core.cli import run_single_cli
 from core.device import pick_device
 from core.image import load_rgb
 from core.result import ClassificationResult, Prediction
-from examples import RESNET_MODEL_ID
+
+# The Hugging Face Hub checkpoint this example downloads and runs.
+MODEL_ID = "microsoft/resnet-50"
 
 DEFAULT_TOP_K = 5
 MAX_TOP_K = 20
@@ -24,8 +26,8 @@ MAX_TOP_K = 20
 @lru_cache(maxsize=1)
 def load_model():
     device = pick_device()
-    processor = AutoImageProcessor.from_pretrained(RESNET_MODEL_ID, use_fast=False)
-    model = AutoModelForImageClassification.from_pretrained(RESNET_MODEL_ID).to(device).eval()
+    processor = AutoImageProcessor.from_pretrained(MODEL_ID, use_fast=False)
+    model = AutoModelForImageClassification.from_pretrained(MODEL_ID).to(device).eval()
     return processor, model, device
 
 
@@ -47,7 +49,7 @@ def analyze(
 
     return ClassificationResult(
         "image category",
-        RESNET_MODEL_ID,
+        MODEL_ID,
         device,
         time.perf_counter() - started,
         [

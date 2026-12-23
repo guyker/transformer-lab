@@ -1,9 +1,13 @@
-"""Shared result formats and duration-weighted aggregation for segmented classification."""
+"""Result types every example returns, plus duration-weighted aggregation for audio segments.
+
+The UI chooses a display from the result type, so an example only has to fill one of these in.
+"""
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from typing import Any
 
 from core.audio import Chunk
 
@@ -37,11 +41,114 @@ class ClassificationResult:
 
 
 @dataclass(frozen=True)
-class TranscriptResult:
+class TextResult:
+    """Generated or extracted text: a transcript, summary, translation, caption or answer."""
+
     model_id: str
     device: str
     elapsed_seconds: float
     text: str
+    summary: str = ""  # optional one-line note shown under the text, e.g. detected language
+
+
+@dataclass(frozen=True)
+class HighlightResult:
+    """Text split into spans; labelled spans are highlighted (entities, answers, tokens)."""
+
+    model_id: str
+    device: str
+    elapsed_seconds: float
+    spans: list[tuple[str, str | None]]
+    summary: str = ""
+
+
+@dataclass(frozen=True)
+class ImageResult:
+    """A generated or transformed image (depth map, upscaled image, attention heatmap)."""
+
+    model_id: str
+    device: str
+    elapsed_seconds: float
+    image: Any  # PIL.Image.Image or an HxW(xC) numpy array
+    summary: str = ""
+
+
+# A box is (x_min, y_min, x_max, y_max) in pixels; a mask is an HxW array of 0/1 values.
+Annotation = tuple[tuple[int, int, int, int] | Any, str]
+
+
+@dataclass(frozen=True)
+class AnnotatedImageResult:
+    """The input image with labelled boxes or masks drawn on top (detection, segmentation)."""
+
+    model_id: str
+    device: str
+    elapsed_seconds: float
+    image: Any
+    annotations: list[Annotation]
+    summary: str = ""
+
+
+@dataclass(frozen=True)
+class AudioResult:
+    """A generated waveform (text to speech, music)."""
+
+    model_id: str
+    device: str
+    elapsed_seconds: float
+    sampling_rate: int
+    waveform: Any  # 1-D float32 numpy array in [-1, 1]
+    summary: str = ""
+
+
+@dataclass(frozen=True)
+class TableResult:
+    """Rows of values, e.g. timestamped transcript lines or token lists."""
+
+    model_id: str
+    device: str
+    elapsed_seconds: float
+    headers: list[str]
+    rows: list[list[Any]]
+    summary: str = ""
+
+
+@dataclass(frozen=True)
+class GalleryResult:
+    """Images with captions, in display order (e.g. ranked image search results)."""
+
+    model_id: str
+    device: str
+    elapsed_seconds: float
+    items: list[tuple[Any, str]]  # (image or file path, caption)
+    summary: str = ""
+
+
+@dataclass(frozen=True)
+class PlotResult:
+    """Points for a line or scatter chart; ``rows`` are dicts with ``x``/``y``/series keys."""
+
+    model_id: str
+    device: str
+    elapsed_seconds: float
+    rows: list[dict[str, Any]]
+    x: str
+    y: str
+    series: str | None = None
+    summary: str = ""
+
+
+Result = (
+    ClassificationResult
+    | TextResult
+    | HighlightResult
+    | ImageResult
+    | AnnotatedImageResult
+    | AudioResult
+    | TableResult
+    | GalleryResult
+    | PlotResult
+)
 
 
 @dataclass(frozen=True)

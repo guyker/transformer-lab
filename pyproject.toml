@@ -12,6 +12,9 @@ dependencies = [
     "soxr>=0.3",         # high-quality resampling to 16 kHz
     "gradio>=6.0",
     "pillow>=9.1",       # image decoding and RGB conversion
+    "sentencepiece>=0.2",
+    "protobuf>=4.25",
+    "av>=12",
 ]
 
 [dependency-groups]

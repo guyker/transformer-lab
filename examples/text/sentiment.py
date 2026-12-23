@@ -3,7 +3,7 @@
 The pipeline tokenizes the input, classifies it as positive or negative, and
 returns the label probabilities. It is not a general-purpose judge of tone.
 
-Run: uv run python -m examples.text_sentiment "I enjoyed this film." --max-length 64
+Run: uv run python -m examples.text.sentiment "I enjoyed this film." --max-length 64
 """
 
 from __future__ import annotations
@@ -18,7 +18,9 @@ from transformers import pipeline
 from core.device import pick_device
 from core.result import ClassificationResult
 from core.result import top_k as select_top_k
-from examples import SENTIMENT_MODEL_ID
+
+# The Hugging Face Hub checkpoint this example downloads and runs.
+MODEL_ID = "distilbert/distilbert-base-uncased-finetuned-sst-2-english"
 
 DEFAULT_MAX_TOKENS = 128
 MAX_TOKENS = 512
@@ -28,7 +30,7 @@ DEFAULT_TOP_K = 2
 @lru_cache(maxsize=1)
 def get_classifier():
     # Reuse the tokenizer and model between runs; the first run may download them.
-    return pipeline("text-classification", model=SENTIMENT_MODEL_ID, device=pick_device())
+    return pipeline("text-classification", model=MODEL_ID, device=pick_device())
 
 
 def analyze(
@@ -53,7 +55,7 @@ def analyze(
     # Rank the two scores, then display only the number of labels the user asked for.
     return ClassificationResult(
         characteristic="sentiment",
-        model_id=SENTIMENT_MODEL_ID,
+        model_id=MODEL_ID,
         device=str(classifier.device),
         elapsed_seconds=time.perf_counter() - started,
         overall=select_top_k({item["label"]: item["score"] for item in scores}, top_k),

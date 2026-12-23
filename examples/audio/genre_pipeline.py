@@ -20,7 +20,7 @@ Long files
 The model was trained on 30-second clips, so we split the song into ~30 s chunks, classify
 each one and average the probabilities (weighted by chunk length) for the overall answer.
 
-Run it:  ``uv run python -m examples.genre_pipeline path/to/song.mp3``
+Run it:  ``uv run python -m examples.audio.genre_pipeline path/to/song.mp3``
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ from core.audio import chunk_audio, chunk_batches, load_audio
 from core.cli import run_cli
 from core.device import pick_device
 from core.result import AnalysisResult, build_result
-from examples import BATCH_SIZE, CHUNK_SECONDS, GENRE_MODEL_ID, MAX_AUDIO_BATCH_SIZE
+from examples.audio import BATCH_SIZE, CHUNK_SECONDS, GENRE_MODEL_ID, MAX_AUDIO_BATCH_SIZE
 
 
 @lru_cache(maxsize=1)

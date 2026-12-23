@@ -17,7 +17,7 @@ turns the waveform into ~50 frames per second, a 2-layer transformer encoder con
 them, the frames are mean-pooled and a linear layer maps them to 10 genre logits.
 See ``examples/genre_pipeline.py`` for model background and limitations.
 
-Run it:  ``uv run python -m examples.genre_step_by_step path/to/song.flac``
+Run it:  ``uv run python -m examples.audio.genre_step_by_step path/to/song.flac``
 (the CLI prints the tensor shapes of every step).
 """
 
@@ -34,7 +34,7 @@ from core.audio import chunk_audio, chunk_batches, load_audio
 from core.cli import run_cli
 from core.device import pick_device
 from core.result import AnalysisResult, build_result
-from examples import BATCH_SIZE, CHUNK_SECONDS, GENRE_MODEL_ID, MAX_AUDIO_BATCH_SIZE
+from examples.audio import BATCH_SIZE, CHUNK_SECONDS, GENRE_MODEL_ID, MAX_AUDIO_BATCH_SIZE
 
 
 @lru_cache(maxsize=1)

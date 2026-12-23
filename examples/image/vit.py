@@ -1,6 +1,6 @@
 """Classify an image with Vision Transformer (ViT), trained on ImageNet.
 
-Run: uv run python -m examples.image_vit photo.jpg --top-k 3
+Run: uv run python -m examples.image.vit photo.jpg --top-k 3
 """
 
 from __future__ import annotations
@@ -14,7 +14,9 @@ from core.cli import run_single_cli
 from core.device import pick_device
 from core.image import load_rgb
 from core.result import ClassificationResult, Prediction
-from examples import VIT_MODEL_ID
+
+# The Hugging Face Hub checkpoint this example downloads and runs.
+MODEL_ID = "google/vit-base-patch16-224"
 
 DEFAULT_TOP_K = 5
 MAX_TOP_K = 20
@@ -23,9 +25,9 @@ MAX_TOP_K = 20
 @lru_cache(maxsize=1)
 def get_classifier():
     # The checkpoint's processor resizes and normalizes pixels; PIL needs no torchvision.
-    processor = AutoImageProcessor.from_pretrained(VIT_MODEL_ID, use_fast=False)
+    processor = AutoImageProcessor.from_pretrained(MODEL_ID, use_fast=False)
     return pipeline(
-        "image-classification", model=VIT_MODEL_ID, image_processor=processor, device=pick_device()
+        "image-classification", model=MODEL_ID, image_processor=processor, device=pick_device()
     )
 
 
@@ -42,7 +44,7 @@ def analyze(
     scores = classifier(image, top_k=top_k)
     return ClassificationResult(
         "image category",
-        VIT_MODEL_ID,
+        MODEL_ID,
         str(classifier.device),
         time.perf_counter() - started,
         [Prediction(item["label"], item["score"]) for item in scores],

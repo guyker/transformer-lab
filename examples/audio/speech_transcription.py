@@ -1,6 +1,6 @@
 """Transcribe up to 30 seconds of English speech with Whisper Tiny.
 
-Run: uv run python -m examples.speech_transcription speech.wav --max-new-tokens 192
+Run: uv run python -m examples.audio.speech_transcription speech.wav --max-new-tokens 192
 """
 
 from __future__ import annotations
@@ -13,8 +13,10 @@ from transformers import pipeline
 from core.audio import load_audio
 from core.cli import run_single_cli
 from core.device import pick_device
-from core.result import TranscriptResult
-from examples import TRANSCRIPTION_MODEL_ID
+from core.result import TextResult
+
+# The Hugging Face Hub checkpoint this example downloads and runs.
+MODEL_ID = "openai/whisper-tiny.en"
 
 DEFAULT_MAX_NEW_TOKENS = 128
 MAX_NEW_TOKENS = 256
@@ -22,16 +24,14 @@ MAX_NEW_TOKENS = 256
 
 @lru_cache(maxsize=1)
 def get_transcriber():
-    return pipeline(
-        "automatic-speech-recognition", model=TRANSCRIPTION_MODEL_ID, device=pick_device()
-    )
+    return pipeline("automatic-speech-recognition", model=MODEL_ID, device=pick_device())
 
 
 def analyze(
     audio_path: str,
     *,
     max_new_tokens: int = DEFAULT_MAX_NEW_TOKENS,
-) -> TranscriptResult:
+) -> TextResult:
     if not 1 <= max_new_tokens <= MAX_NEW_TOKENS:
         raise ValueError(f"The output token limit must be between 1 and {MAX_NEW_TOKENS}.")
     started = time.perf_counter()
@@ -47,8 +47,8 @@ def analyze(
         {"raw": waveform, "sampling_rate": sampling_rate},
         generate_kwargs={"max_new_tokens": max_new_tokens},
     )
-    return TranscriptResult(
-        TRANSCRIPTION_MODEL_ID,
+    return TextResult(
+        MODEL_ID,
         str(transcriber.device),
         time.perf_counter() - started,
         output["text"].strip(),

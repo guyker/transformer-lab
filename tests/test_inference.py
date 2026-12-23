@@ -14,16 +14,11 @@ from app import gradio_app
 from app.registry import catalog_choices, get_analyzer
 from core.cli import run_cli
 from core.result import AnalysisResult, Prediction, SegmentResult
-from examples import (
-    genre_pipeline,
-    genre_step_by_step,
-    image_resnet,
-    image_vit,
-    speech_commands,
-    speech_transcription,
-    text_sentiment,
-    text_topic,
-)
+from examples.audio import genre_pipeline, genre_step_by_step, speech_commands, speech_transcription
+from examples.image import resnet as image_resnet
+from examples.image import vit as image_vit
+from examples.text import sentiment as text_sentiment
+from examples.text import topic as text_topic
 
 
 class FakeInputs(dict):
@@ -132,9 +127,9 @@ def test_ui_forwards_overlap_and_reports_batch_progress():
         return result
 
     analyzer = replace(get_analyzer("genre-pipeline"), analyze=analyze)
-    scores, rows, info, arguments = gradio_app.run(
+    scores, rows, info, arguments, _ = gradio_app.run(
         analyzer,
-        "audio.wav",
+        ["audio.wav"],
         [3, 5, 1],
         progress=lambda value, **kw: updates.append((value, kw["desc"])),
     )
@@ -156,7 +151,7 @@ def test_analyze_displays_progress_on_only_one_output():
     overall = next(
         component
         for component in ui.config["components"]
-        if component["props"].get("label") == "Overall"
+        if component["props"].get("label") == "Overall genre"
     )
 
     assert analyze["show_progress_on"] == [overall["id"]]
@@ -168,7 +163,9 @@ def test_run_clears_previous_output_before_inference_and_counts_runs():
     events = ui.config["dependencies"]
     start = next(event for event in events if event["api_name"] == "start_run")
     analyze = next(event for event in events if event["api_name"] == "run_selected")
-    overall = next(c["id"] for c in ui.config["components"] if c["props"].get("label") == "Overall")
+    overall = next(
+        c["id"] for c in ui.config["components"] if c["props"].get("label") == "Sentiment"
+    )
 
     assert start["queue"] is False and overall in start["outputs"]
     assert analyze["trigger_after"] == start["id"]
@@ -181,17 +178,17 @@ def test_long_run_warns_then_displays_result(monkeypatch):
     started, release = Event(), Event()
     updates = []
 
-    def slow_run(analyzer, source, values, progress):
+    def slow_run(analyzer, sources, values, progress):
         progress(0, desc="Loading model")
         started.set()
         assert release.wait(5)
-        return {"positive": 0.9}, [], "Finished", {"top_k": 1}
+        return {"positive": 0.9}, [], "Finished", {"top_k": 1}, "result"
 
     monkeypatch.setattr(gradio_app, "run", slow_run)
     monkeypatch.setattr(gradio_app, "WAIT_WARNING_SECONDS", 0.01)
     results = gradio_app.run_with_feedback(
         get_analyzer("text-sentiment"),
-        "Hello",
+        ["Hello"],
         [1, 64],
         3,
         lambda value, **kw: updates.append((value, kw["desc"])),
@@ -204,7 +201,7 @@ def test_long_run_warns_then_displays_result(monkeypatch):
         assert updates == [(0, "Loading model")]
     finally:
         release.set()
-    assert next(results) == ({"positive": 0.9}, [], "Finished  \nrun 3", {"top_k": 1})
+    assert next(results) == ({"positive": 0.9}, [], "Finished  \nrun 3", {"top_k": 1}, "result")
     with pytest.raises(StopIteration):
         next(results)
 
@@ -219,7 +216,7 @@ def test_run_errors_remain_visible(monkeypatch, caplog, unexpected):
     monkeypatch.setattr(gradio_app, "run", fail)
     result = list(
         gradio_app.run_with_feedback(
-            get_analyzer("text-sentiment"), "Hello", [1, 64], 2, gr.Progress()
+            get_analyzer("text-sentiment"), ["Hello"], [1, 64], 2, gr.Progress()
         )
     )
     assert len(result) == 1
@@ -243,10 +240,10 @@ def test_text_workbench_uses_text_settings_and_actual_source(monkeypatch):
     monkeypatch.setattr(text_sentiment, "get_classifier", lambda: classify)
     assert analyzer.id in dict(catalog_choices("Text")).values()
     filename, source = analyzer.source()
-    assert filename == "examples/text_sentiment.py"
+    assert filename == "examples/text/sentiment.py"
     assert 'pipeline("text-classification"' in source
 
-    scores, rows, info, arguments = gradio_app.run(analyzer, "Great!", [1, 64], gr.Progress())
+    scores, rows, info, arguments, *_ = gradio_app.run(analyzer, ["Great!"], [1, 64], gr.Progress())
     assert calls == [("Great!", {"truncation": True, "max_length": 64, "top_k": None})]
     assert scores == {"POSITIVE": 0.9}
     assert rows == []
@@ -254,7 +251,7 @@ def test_text_workbench_uses_text_settings_and_actual_source(monkeypatch):
     assert arguments == {"top_k": 1, "max_length": 64}
 
     with pytest.raises(gr.Error, match="whole number"):
-        gradio_app.run(analyzer, "Great!", [1, 64.5], gr.Progress())
+        gradio_app.run(analyzer, ["Great!"], [1, 64.5], gr.Progress())
 
 
 def test_repeated_text_runs_identify_the_input_that_produced_each_result(monkeypatch):
@@ -266,8 +263,8 @@ def test_repeated_text_runs_identify_the_input_that_produced_each_result(monkeyp
 
     classify.device = "cpu"
     monkeypatch.setattr(text_topic, "get_classifier", lambda: classify)
-    first = gradio_app.run(analyzer, "The team won.", [1], gr.Progress())
-    second = gradio_app.run(analyzer, "Parliament   voted.", [1], gr.Progress())
+    first = gradio_app.run(analyzer, ["The team won."], [1], gr.Progress())
+    second = gradio_app.run(analyzer, ["Parliament   voted."], [1], gr.Progress())
 
     assert first[0] == {"sports": 0.9} and "“The team won.”" in first[2]
     assert second[0] == {"politics": 0.9} and "“Parliament voted.”" in second[2]
@@ -286,11 +283,11 @@ def test_audio_transcription_workbench_returns_text_instead_of_labels(monkeypatc
     transcribe.device = "cpu"
     monkeypatch.setattr(speech_transcription, "load_audio", lambda *_: np.zeros(16_000))
     monkeypatch.setattr(speech_transcription, "get_transcriber", lambda: transcribe)
-    text, rows, info, arguments = gradio_app.run(analyzer, "speech.wav", [64], gr.Progress())
+    text, rows, info, arguments, *_ = gradio_app.run(analyzer, ["speech.wav"], [64], gr.Progress())
 
     assert text == "A short transcript."
     assert rows == []
-    assert "Transcription complete" in info
+    assert "Done." in info
     assert arguments == {"max_new_tokens": 64}
 
 
@@ -313,13 +310,15 @@ def test_image_workbench_converts_upload_to_rgb_and_hides_audio_segments(monkeyp
 
     classify.device = "cpu"
     monkeypatch.setattr(image_vit, "get_classifier", lambda: classify)
-    scores, rows, _, _ = gradio_app.run(analyzer, str(path), [1], gr.Progress())
+    scores, rows, _, _, *_ = gradio_app.run(analyzer, [str(path)], [1], gr.Progress())
     with gr.Blocks() as ui:
         gradio_app.build_experiment(analyzer)
 
-    components = {component["type"]: component["props"] for component in ui.config["components"]}
-    assert components["image"]["type"] == "filepath"
-    assert components["dataframe"]["visible"] is False
+    components = ui.config["components"]
+    image = next(c["props"] for c in components if c["type"] == "image")
+    segments = next(c["props"] for c in components if c["props"].get("label") == "Per segment")
+    assert image["type"] == "filepath"
+    assert segments["visible"] is False
     assert scores == {"cat": 0.9}
     assert rows == []
 
